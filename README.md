@@ -244,11 +244,19 @@ in that folder; model settings apply wherever that model is used.
 | `get_folder` | Read a folder/project and its instructions and attached knowledge | Any with access |
 | `create_folder` | Create a folder/project with optional instructions and knowledge collections | Any, subject to Open WebUI policy |
 | `update_folder` | Update folder/project instructions, knowledge collections, or name | Owner or write access |
+| `update_folder_access` | Replace folder/project access grants | Folder owner or admin |
 
 The member profile exposes these folder tools. The adapter forwards the
 authenticated Open WebUI session, so visibility and mutation permissions are
 enforced by Open WebUI for the current user. Membership alone does not imply
-write access to a shared folder.
+write access to a shared folder. Open WebUI's folder access route accepts only
+the folder owner or an admin; write-grant holders cannot call it even when the
+tool is listed in the member profile.
+
+`update_folder_access` sends Open WebUI's exact access form,
+`{"access_grants": [...]}`, to `POST /api/v1/folders/{id}/access/update`.
+Grant entries use the same native shape as knowledge and model access grants.
+An empty `access_grants` list clears sharing on the folder.
 
 ### Tool Server Configuration
 | Tool | Description | Permission |
@@ -343,6 +351,20 @@ and chat mutations.
 | `get_chat` | Get chat messages | Own |
 | `delete_chat` | Delete a chat | Own |
 | `delete_all_chats` | Delete all chats | Own |
+
+### Custom Tools and Notes
+| Tool | Description | Permission |
+|------|-------------|------------|
+| `create_tool` | Create a custom tool; optional `access_grants` on create | Admin |
+| `update_tool_access` | Replace custom tool access grants via `POST /api/v1/tools/id/{id}/access/update` | Admin |
+| `create_note` | Create a note; optional `access_grants` on create | Admin |
+| `update_note_access` | Replace note access grants via `POST /api/v1/notes/{id}/access/update` | Admin |
+
+`create_tool` and `create_note` omit `access_grants` from the request body when
+the field is not supplied. `update_tool_access` and `update_note_access` are
+admin/local only (not in the member profile), matching `update_model_access`.
+Dedicated access endpoints accept `{"access_grants": [...]}`; an empty list clears
+grants.
 
 ### System
 | Tool | Description | Permission |

@@ -17,12 +17,15 @@ def test_member_profile_allowlist_excludes_admin_surfaces() -> None:
     assert "get_folder" in main.MEMBER_PROFILE_TOOLS
     assert "create_folder" in main.MEMBER_PROFILE_TOOLS
     assert "update_folder" in main.MEMBER_PROFILE_TOOLS
+    assert "update_folder_access" in main.MEMBER_PROFILE_TOOLS
     assert "add_knowledge_file" in main.MEMBER_PROFILE_TOOLS
     assert "add_knowledge_text" not in main.MEMBER_PROFILE_TOOLS
     assert "update_knowledge_access" in main.MEMBER_PROFILE_TOOLS
     assert "list_users" not in main.MEMBER_PROFILE_TOOLS
     assert "get_tool_servers" not in main.MEMBER_PROFILE_TOOLS
     assert "update_model_access" not in main.MEMBER_PROFILE_TOOLS
+    assert "update_note_access" not in main.MEMBER_PROFILE_TOOLS
+    assert "update_tool_access" not in main.MEMBER_PROFILE_TOOLS
     assert "get_model_connections" not in main.MEMBER_PROFILE_TOOLS
     assert "set_connection_model_ids" not in main.MEMBER_PROFILE_TOOLS
     assert "set_model_visibility" not in main.MEMBER_PROFILE_TOOLS
@@ -543,9 +546,108 @@ async def test_create_tool_schema_and_handler_forward_metadata(
         "Weather",
         "class Tools: pass",
         meta={"description": "Weather lookup"},
+        access_grants=None,
         api_key="session-token",
     )
     assert result == {"id": "weather_tool"}
+
+
+def test_folder_access_tool_schema_exposes_native_grants() -> None:
+    schema = main.FolderAccessParam.model_json_schema()
+
+    assert set(schema["properties"]) == {"folder_id", "access_grants"}
+    assert schema["properties"]["access_grants"]["type"] == "array"
+
+
+def test_note_access_tool_schema_exposes_native_grants() -> None:
+    schema = main.NoteAccessParam.model_json_schema()
+
+    assert set(schema["properties"]) == {"note_id", "access_grants"}
+    assert schema["properties"]["access_grants"]["type"] == "array"
+
+
+def test_tool_access_tool_schema_exposes_native_grants() -> None:
+    schema = main.ToolAccessParam.model_json_schema()
+
+    assert set(schema["properties"]) == {"tool_id", "access_grants"}
+    assert schema["properties"]["access_grants"]["type"] == "array"
+
+
+def test_create_note_and_tool_schemas_expose_optional_access_grants() -> None:
+    note_schema = main.NoteCreateParam.model_json_schema()
+    tool_schema = main.ToolCreateParam.model_json_schema()
+
+    assert "access_grants" in note_schema["properties"]
+    assert "access_grants" in tool_schema["properties"]
+
+
+@pytest.mark.asyncio
+async def test_update_folder_access_forwards_token_and_preserves_api_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = Mock()
+    client.update_folder_access = AsyncMock(
+        return_value={
+            "id": "folder-1",
+            "name": "Research",
+            "access_grants": [
+                {"principal_type": "group", "principal_id": "research", "permission": "read"}
+            ],
+        }
+    )
+    monkeypatch.setattr(main, "get_client", lambda: client)
+    monkeypatch.setenv("MCP_PROFILE", "local")
+    monkeypatch.setenv("OPENWEBUI_API_KEY", "session-token")
+    grants = [{"principal_type": "group", "principal_id": "research", "permission": "read"}]
+
+    result = await main.update_folder_access(
+        main.FolderAccessParam(folder_id="folder-1", access_grants=grants), Mock()
+    )
+
+    client.update_folder_access.assert_awaited_once_with("folder-1", grants, "session-token")
+    assert result["access_grants"] == grants
+
+
+@pytest.mark.asyncio
+async def test_update_note_access_forwards_token_and_empty_grants_clearing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = Mock()
+    client.update_note_access = AsyncMock(return_value={"id": "note-1", "access_grants": []})
+    monkeypatch.setattr(main, "get_client", lambda: client)
+    monkeypatch.setenv("MCP_PROFILE", "local")
+    monkeypatch.setenv("OPENWEBUI_API_KEY", "session-token")
+
+    result = await main.update_note_access(
+        main.NoteAccessParam(note_id="note-1", access_grants=[]), Mock()
+    )
+
+    client.update_note_access.assert_awaited_once_with("note-1", [], "session-token")
+    assert result["access_grants"] == []
+
+
+@pytest.mark.asyncio
+async def test_update_tool_access_forwards_token_and_preserves_api_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = Mock()
+    grants = [{"principal_type": "user", "principal_id": "user-1", "permission": "write"}]
+    client.update_tool_access = AsyncMock(
+        return_value={
+            "id": "weather_tool",
+            "access_grants": grants,
+        }
+    )
+    monkeypatch.setattr(main, "get_client", lambda: client)
+    monkeypatch.setenv("MCP_PROFILE", "local")
+    monkeypatch.setenv("OPENWEBUI_API_KEY", "session-token")
+
+    result = await main.update_tool_access(
+        main.ToolAccessParam(tool_id="weather_tool", access_grants=grants), Mock()
+    )
+
+    client.update_tool_access.assert_awaited_once_with("weather_tool", grants, "session-token")
+    assert result["access_grants"] == grants
 
 
 async def test_log_mutation_logs_action_and_returns_result_unchanged(
