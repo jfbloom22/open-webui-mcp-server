@@ -129,6 +129,7 @@ MEMBER_PROFILE_TOOLS = {
     "get_folder",
     "create_folder",
     "update_folder",
+    "update_folder_access",
 }
 
 # Initialize client (URL from env)
@@ -699,11 +700,19 @@ class FolderUpdateParam(BaseModel):
     )
 
 
+class FolderAccessParam(BaseModel):
+    folder_id: str = Field(description="Folder ID")
+    access_grants: list[dict[str, Any]] = Field(description="Open WebUI folder access grants")
+
+
 class ToolCreateParam(BaseModel):
     id: str = Field(description="Tool ID (slug-format)")
     name: str = Field(description="Tool name")
     content: str = Field(description="Tool Python code")
     meta: Optional[dict[str, Any]] = Field(default=None, description="Tool metadata")
+    access_grants: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="Open WebUI access grants"
+    )
 
 
 class ToolIdParam(BaseModel):
@@ -714,6 +723,11 @@ class ToolUpdateParam(BaseModel):
     tool_id: str = Field(description="Tool ID")
     name: Optional[str] = Field(default=None, description="New name")
     content: Optional[str] = Field(default=None, description="New code")
+
+
+class ToolAccessParam(BaseModel):
+    tool_id: str = Field(description="Tool ID")
+    access_grants: list[dict[str, Any]] = Field(description="Open WebUI tool access grants")
 
 
 class FunctionCreateParam(BaseModel):
@@ -744,6 +758,14 @@ class SkillActiveParam(SkillIdParam):
 class NoteCreateParam(BaseModel):
     title: str = Field(description="Note title")
     content: str = Field(description="Note content (markdown supported)")
+    access_grants: Optional[list[dict[str, Any]]] = Field(
+        default=None, description="Open WebUI access grants"
+    )
+
+
+class NoteAccessParam(BaseModel):
+    note_id: str = Field(description="Note ID")
+    access_grants: list[dict[str, Any]] = Field(description="Open WebUI note access grants")
 
 
 class NoteIdParam(BaseModel):
@@ -1626,6 +1648,19 @@ async def update_folder(params: FolderUpdateParam, ctx: Context) -> dict[str, An
 
 
 @mcp.tool()
+async def update_folder_access(params: FolderAccessParam, ctx: Context) -> dict[str, Any]:
+    """Update access grants for a folder/project."""
+    token = get_user_token()
+    result = await get_client().update_folder_access(params.folder_id, params.access_grants, token)
+    return log_mutation(
+        "folder.access.update",
+        params.folder_id,
+        ["access_grants"],
+        result,
+    )
+
+
+@mcp.tool()
 async def delete_folder(params: FolderIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a folder."""
     return await get_client().delete_folder(params.folder_id, get_user_token())
@@ -1652,8 +1687,21 @@ async def get_tool(params: ToolIdParam, ctx: Context) -> dict[str, Any]:
 async def create_tool(params: ToolCreateParam, ctx: Context) -> dict[str, Any]:
     """Create a new custom tool with Python code."""
     return await get_client().create_tool(
-        params.id, params.name, params.content, meta=params.meta, api_key=get_user_token()
+        params.id,
+        params.name,
+        params.content,
+        meta=params.meta,
+        access_grants=params.access_grants,
+        api_key=get_user_token(),
     )
+
+
+@mcp.tool()
+async def update_tool_access(params: ToolAccessParam, ctx: Context) -> dict[str, Any]:
+    """Update access grants for a custom tool."""
+    token = get_user_token()
+    result = await get_client().update_tool_access(params.tool_id, params.access_grants, token)
+    return log_mutation("tool.access.update", params.tool_id, ["access_grants"], result)
 
 
 @mcp.tool()
@@ -1741,7 +1789,20 @@ async def list_notes(ctx: Context) -> dict[str, Any]:
 @mcp.tool()
 async def create_note(params: NoteCreateParam, ctx: Context) -> dict[str, Any]:
     """Create a new note with markdown content."""
-    return await get_client().create_note(params.title, params.content, get_user_token())
+    return await get_client().create_note(
+        params.title,
+        params.content,
+        get_user_token(),
+        access_grants=params.access_grants,
+    )
+
+
+@mcp.tool()
+async def update_note_access(params: NoteAccessParam, ctx: Context) -> dict[str, Any]:
+    """Update access grants for a note."""
+    token = get_user_token()
+    result = await get_client().update_note_access(params.note_id, params.access_grants, token)
+    return log_mutation("note.access.update", params.note_id, ["access_grants"], result)
 
 
 @mcp.tool()

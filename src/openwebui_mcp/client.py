@@ -1631,6 +1631,19 @@ class OpenWebUIClient:
             f"/api/v1/folders/{self._path_id(folder_id)}/update", api_key, json=data
         )
 
+    async def update_folder_access(
+        self,
+        folder_id: str,
+        access_grants: list[dict[str, Any]],
+        api_key: Optional[str] = None,
+    ) -> dict:
+        """Update folder/project access grants using Open WebUI's access form."""
+        return await self.post(
+            f"/api/v1/folders/{self._path_id(folder_id)}/access/update",
+            api_key,
+            json={"access_grants": access_grants},
+        )
+
     async def delete_folder(self, folder_id: str, api_key: Optional[str] = None) -> dict:
         """Delete a folder."""
         return await self.delete(f"/api/v1/folders/{self._path_id(folder_id)}", api_key)
@@ -1658,10 +1671,27 @@ class OpenWebUIClient:
         content: str,
         meta: Optional[dict] = None,
         api_key: Optional[str] = None,
+        *,
+        access_grants: Optional[list[dict[str, Any]]] = None,
     ) -> dict:
         """Create a new tool."""
-        data = {"id": id, "name": name, "content": content, "meta": meta or {}}
+        data: dict[str, Any] = {"id": id, "name": name, "content": content, "meta": meta or {}}
+        if access_grants is not None:
+            data["access_grants"] = access_grants
         return await self.post("/api/v1/tools/create", api_key, json=data)
+
+    async def update_tool_access(
+        self,
+        tool_id: str,
+        access_grants: list[dict[str, Any]],
+        api_key: Optional[str] = None,
+    ) -> dict:
+        """Update tool access grants using Open WebUI's access form."""
+        return await self.post(
+            f"/api/v1/tools/id/{self._path_id(tool_id)}/access/update",
+            api_key,
+            json={"access_grants": access_grants},
+        )
 
     async def update_tool(
         self,
@@ -1987,12 +2017,29 @@ class OpenWebUIClient:
         title: str,
         content: str,
         api_key: Optional[str] = None,
+        *,
+        access_grants: Optional[list[dict[str, Any]]] = None,
     ) -> dict:
         """Create a new note."""
+        payload: dict[str, Any] = {
+            "title": title,
+            "data": {"content": {"md": content}},
+        }
+        if access_grants is not None:
+            payload["access_grants"] = access_grants
+        return await self.post("/api/v1/notes/create", api_key, json=payload)
+
+    async def update_note_access(
+        self,
+        note_id: str,
+        access_grants: list[dict[str, Any]],
+        api_key: Optional[str] = None,
+    ) -> dict:
+        """Update note access grants using Open WebUI's access form."""
         return await self.post(
-            "/api/v1/notes/create",
+            f"/api/v1/notes/{self._path_id(note_id)}/access/update",
             api_key,
-            json={"title": title, "data": {"content": {"md": content}}},
+            json={"access_grants": access_grants},
         )
 
     async def get_note(self, note_id: str, api_key: Optional[str] = None) -> dict:

@@ -395,6 +395,155 @@ async def test_request_error_preserves_body_without_credentials() -> None:
 
 
 @pytest.mark.asyncio
+async def test_update_folder_access_uses_open_webui_access_form() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "folder-1", "name": "Research"})
+    grants = [{"principal_type": "group", "principal_id": "research", "permission": "write"}]
+
+    result = await client.update_folder_access("folder-1", grants, "token")
+
+    assert result == {"id": "folder-1", "name": "Research"}
+    client.post.assert_awaited_once_with(
+        "/api/v1/folders/folder-1/access/update",
+        "token",
+        json={"access_grants": grants},
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_note_access_uses_open_webui_access_form_including_empty_grants() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "note-1", "access_grants": []})
+
+    result = await client.update_note_access("note-1", [], "token")
+
+    assert result["access_grants"] == []
+    client.post.assert_awaited_once_with(
+        "/api/v1/notes/note-1/access/update",
+        "token",
+        json={"access_grants": []},
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_tool_access_uses_open_webui_access_form() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "tool-1"})
+    grants = [{"principal_type": "group", "principal_id": "editors", "permission": "read"}]
+
+    await client.update_tool_access("tool-1", grants, "token")
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/tools/id/tool-1/access/update",
+        "token",
+        json={"access_grants": grants},
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_note_omits_access_grants_when_not_supplied() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "note-1"})
+
+    await client.create_note("Audit", "# Body", "token")
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/notes/create",
+        "token",
+        json={"title": "Audit", "data": {"content": {"md": "# Body"}}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_note_includes_access_grants_when_supplied() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "note-1"})
+    grants = [{"principal_type": "group", "principal_id": "team", "permission": "read"}]
+
+    await client.create_note("Shared", "# Body", "token", access_grants=grants)
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/notes/create",
+        "token",
+        json={
+            "title": "Shared",
+            "data": {"content": {"md": "# Body"}},
+            "access_grants": grants,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_tool_omits_access_grants_when_not_supplied() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "weather_tool"})
+
+    await client.create_tool("weather_tool", "Weather", "class Tools: pass", api_key="token")
+
+    assert client.post.await_args.kwargs["json"] == {
+        "id": "weather_tool",
+        "name": "Weather",
+        "content": "class Tools: pass",
+        "meta": {},
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_tool_includes_access_grants_when_supplied() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "weather_tool"})
+    grants = [{"principal_type": "group", "principal_id": "team", "permission": "write"}]
+
+    await client.create_tool(
+        "weather_tool",
+        "Weather",
+        "class Tools: pass",
+        access_grants=grants,
+        api_key="token",
+    )
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/tools/create",
+        "token",
+        json={
+            "id": "weather_tool",
+            "name": "Weather",
+            "content": "class Tools: pass",
+            "meta": {},
+            "access_grants": grants,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_tool_positional_api_key_with_keyword_access_grants() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "weather_tool"})
+    grants = [{"principal_type": "group", "principal_id": "team", "permission": "read"}]
+
+    await client.create_tool(
+        "weather_tool",
+        "Weather",
+        "class Tools: pass",
+        None,
+        "legacy-session-token",
+        access_grants=grants,
+    )
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/tools/create",
+        "legacy-session-token",
+        json={
+            "id": "weather_tool",
+            "name": "Weather",
+            "content": "class Tools: pass",
+            "meta": {},
+            "access_grants": grants,
+        },
+    )
+
+
+@pytest.mark.asyncio
 async def test_update_knowledge_access_uses_open_webui_access_form() -> None:
     client = OpenWebUIClient(base_url="https://webui.example")
     client.post = AsyncMock(return_value={"id": "knowledge-1", "name": "Research"})

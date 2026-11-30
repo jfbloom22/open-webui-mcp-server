@@ -38,6 +38,10 @@
 - `get_file_content` accepts optional `knowledge_id` and verifies file linkage
   server-side before returning extracted text.
 - Added admin/local `delete_skill` and permission-scoped `set_skill_active`.
+- `update_folder_access` for folder/project sharing (`POST /api/v1/folders/{id}/access/update`);
+  exposed in the member profile alongside `update_knowledge_access`.
+- Optional `access_grants` on `create_note` and `create_tool` (omitted from create bodies when unset).
+- `update_note_access` and `update_tool_access` for dedicated note and custom tool access endpoints.
 
 ### Changed
 
