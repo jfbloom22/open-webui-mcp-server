@@ -336,6 +336,32 @@ async def test_create_tool_always_sends_metadata_object() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_function_always_sends_metadata_object() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.post = AsyncMock(return_value={"id": "my_filter"})
+
+    await client.create_function(
+        "my_filter",
+        "My Filter",
+        "filter",
+        '"""title: Example"""\nclass Filter: pass',
+        api_key="token",
+    )
+
+    client.post.assert_awaited_once_with(
+        "/api/v1/functions/create",
+        "token",
+        json={
+            "id": "my_filter",
+            "name": "My Filter",
+            "type": "filter",
+            "content": '"""title: Example"""\nclass Filter: pass',
+            "meta": {},
+        },
+    )
+
+
+@pytest.mark.asyncio
 async def test_update_tool_sends_complete_form_and_preserves_metadata() -> None:
     client = OpenWebUIClient(base_url="https://webui.example")
     client.get_tool = AsyncMock(
@@ -359,6 +385,39 @@ async def test_update_tool_sends_complete_form_and_preserves_metadata() -> None:
             "name": "Updated Weather",
             "content": "class Tools: pass",
             "meta": {"description": "Existing description", "manifest": {}},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_function_sends_complete_form_and_preserves_metadata() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.get_function = AsyncMock(
+        return_value={
+            "id": "my_filter",
+            "name": "Existing Filter",
+            "type": "filter",
+            "content": '"""title: Old"""\nclass Filter: pass',
+            "meta": {"description": "Keep me", "manifest": {"title": "Old"}},
+        }
+    )
+    client.post = AsyncMock(return_value={"id": "my_filter"})
+
+    await client.update_function(
+        "my_filter",
+        content='"""title: New"""\nclass Filter: pass',
+        api_key="token",
+    )
+
+    client.get_function.assert_awaited_once_with("my_filter", "token")
+    client.post.assert_awaited_once_with(
+        "/api/v1/functions/id/my_filter/update",
+        "token",
+        json={
+            "id": "my_filter",
+            "name": "Existing Filter",
+            "content": '"""title: New"""\nclass Filter: pass',
+            "meta": {"description": "Keep me", "manifest": {"title": "Old"}},
         },
     )
 
