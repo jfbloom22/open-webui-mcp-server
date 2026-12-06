@@ -201,6 +201,34 @@ class OpenWebUIClient:
         return {**payload, collection_key: compacted}
 
     @staticmethod
+    def _meta_for_workspace_update(
+        meta: Optional[dict[str, Any]],
+        existing_record: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Resolve meta for tool/function updates: replace when set, else preserve dict meta."""
+        if meta is not None:
+            return meta
+        existing_meta = existing_record.get("meta")
+        return existing_meta if isinstance(existing_meta, dict) else {}
+
+    @staticmethod
+    def _id_name_content_meta_update_payload(
+        resource_id: str,
+        existing: dict[str, Any],
+        *,
+        name: Optional[str] = None,
+        content: Optional[str] = None,
+        meta: Optional[dict[str, Any]] = None,
+    ) -> dict[str, Any]:
+        """Build Open WebUI id/name/content/meta update bodies from GET + overrides."""
+        return {
+            "id": existing.get("id", resource_id),
+            "name": name if name is not None else existing["name"],
+            "content": content if content is not None else existing["content"],
+            "meta": OpenWebUIClient._meta_for_workspace_update(meta, existing),
+        }
+
+    @staticmethod
     def _apply_workspace_meta_fields(
         meta: dict[str, Any],
         *,
@@ -1703,15 +1731,9 @@ class OpenWebUIClient:
     ) -> dict:
         """Update a tool using the complete form required by Open WebUI."""
         existing = await self.get_tool(tool_id, api_key)
-        existing_meta = existing.get("meta")
-        data = {
-            "id": existing.get("id", tool_id),
-            "name": name if name is not None else existing["name"],
-            "content": content if content is not None else existing["content"],
-            "meta": meta
-            if meta is not None
-            else (existing_meta if isinstance(existing_meta, dict) else {}),
-        }
+        data = self._id_name_content_meta_update_payload(
+            tool_id, existing, name=name, content=content, meta=meta
+        )
         return await self.post(
             f"/api/v1/tools/id/{self._path_id(tool_id)}/update", api_key, json=data
         )
@@ -1744,10 +1766,14 @@ class OpenWebUIClient:
         meta: Optional[dict] = None,
         api_key: Optional[str] = None,
     ) -> dict:
-        """Create a new function (filter/pipe)."""
-        data = {"id": id, "name": name, "type": type, "content": content}
-        if meta:
-            data["meta"] = meta
+        """Create a new function (filter/pipe) with the complete form required by Open WebUI."""
+        data = {
+            "id": id,
+            "name": name,
+            "type": type,
+            "content": content,
+            "meta": meta or {},
+        }
         return await self.post("/api/v1/functions/create", api_key, json=data)
 
     async def update_function(
@@ -1758,14 +1784,11 @@ class OpenWebUIClient:
         meta: Optional[dict] = None,
         api_key: Optional[str] = None,
     ) -> dict:
-        """Update a function."""
-        data = {}
-        if name is not None:
-            data["name"] = name
-        if content is not None:
-            data["content"] = content
-        if meta is not None:
-            data["meta"] = meta
+        """Update a function using the complete form required by Open WebUI."""
+        existing = await self.get_function(function_id, api_key)
+        data = self._id_name_content_meta_update_payload(
+            function_id, existing, name=name, content=content, meta=meta
+        )
         return await self.post(
             f"/api/v1/functions/id/{self._path_id(function_id)}/update", api_key, json=data
         )
