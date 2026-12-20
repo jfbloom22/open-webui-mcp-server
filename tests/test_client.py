@@ -25,28 +25,36 @@ async def test_list_users_fetches_all_admin_pages() -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_files_fetches_all_pages_without_content() -> None:
+async def test_list_files_returns_one_page_without_content() -> None:
     client = OpenWebUIClient(base_url="https://webui.example")
     client.get = AsyncMock(
-        side_effect=[
-            {
-                "items": [
-                    {"id": f"file-{index}", "data": {"content": "extracted text"}}
-                    for index in range(50)
-                ],
-                "total": 55,
-            },
-            {"items": [{"id": f"file-{index}"} for index in range(50, 55)], "total": 55},
-        ]
+        return_value={
+            "items": [
+                {
+                    "id": f"file-{index}",
+                    "meta": {"data": {"knowledge_id": "kb-1"}},
+                    "data": {"content": "extracted text"},
+                }
+                for index in range(50)
+            ],
+            "total": 55,
+        }
     )
-
     result = await client.list_files(api_key="token")
-
-    assert [file["id"] for file in result["items"]] == [f"file-{index}" for index in range(55)]
+    assert len(result["items"]) == 50
     assert all("data" not in file for file in result["items"])
+    assert result["items"][0]["knowledge_ids"] == ["kb-1"]
     assert result["total"] == 55
-    assert client.get.await_args_list[0].args == ("/api/v1/files/?page=1&content=false", "token")
-    assert client.get.await_args_list[1].args == ("/api/v1/files/?page=2&content=false", "token")
+    assert result["next_page"] == 2
+    client.get.assert_awaited_once_with(
+        "/api/v1/files/", "token", params={"page": 1, "content": False}
+    )
+    client.get = AsyncMock(
+        return_value={"items": [{"id": f"file-{index}"} for index in range(50, 55)], "total": 55}
+    )
+    result = await client.list_files(api_key="token", page=2)
+    assert len(result["items"]) == 5
+    assert result["next_page"] is None
 
 
 @pytest.mark.asyncio
@@ -640,7 +648,7 @@ async def test_update_tool_server_config_preserves_other_connections_and_fields(
         "member",
         ["list_folders", "update_folder"],
         description="Permission-scoped model, knowledge, and project management",
-        name="Continuous Improvement",
+        name="WebUI Management",
         api_key="token",
     )
 
@@ -655,7 +663,7 @@ async def test_update_tool_server_config_preserves_other_connections_and_fields(
                     "info": {
                         "id": "member",
                         "description": "Permission-scoped model, knowledge, and project management",
-                        "name": "Continuous Improvement",
+                        "name": "WebUI Management",
                     },
                     "config": {
                         "enable": True,
@@ -786,3 +794,40 @@ async def test_update_prompt_uses_id_and_preserves_required_fields() -> None:
             "access_grants": [],
         },
     )
+
+
+@pytest.mark.asyncio
+async def test_rename_tool_server_preserves_filter_and_access_grants() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    config = {
+        "enable": True,
+        "function_name_filter_list": ["get_model"],
+        "access_grants": [{"principal_id": "group-1"}],
+    }
+    client.get = AsyncMock(
+        return_value={
+            "TOOL_SERVER_CONNECTIONS": [{"info": {"id": "member", "name": "Old"}, "config": config}]
+        }
+    )
+    client.post = AsyncMock(return_value={})
+    await client.update_tool_server_config("member", name="WebUI Management", api_key="token")
+    client.post.assert_awaited_once_with(
+        "/api/v1/configs/tool_servers",
+        "token",
+        json={
+            "TOOL_SERVER_CONNECTIONS": [
+                {"info": {"id": "member", "name": "WebUI Management"}, "config": config}
+            ]
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_files_returns_empty_results_on_upstream_no_match() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    request = httpx.Request("GET", "https://webui.example/api/v1/files/search")
+    response = httpx.Response(404, request=request)
+    client.get = AsyncMock(
+        side_effect=httpx.HTTPStatusError("No files", request=request, response=response)
+    )
+    assert await client.search_files("missing.md", "token") == {"data": []}

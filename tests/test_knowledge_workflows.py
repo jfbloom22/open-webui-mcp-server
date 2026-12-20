@@ -89,21 +89,21 @@ async def test_list_knowledge_files_uses_supported_endpoint_params() -> None:
         }
     )
 
-    result = await client.list_knowledge_files("kb/slug", "token", page=2, limit=20)
+    result = await client.list_knowledge_files("kb/slug", "token", page=2)
 
     client.get.assert_awaited_once_with(
         "/api/v1/knowledge/kb%2Fslug/files",
         "token",
-        params={"page": 2, "limit": 20, "include_content": False},
+        params={"page": 2, "limit": 30, "include_content": False},
     )
     assert result["page"] == 2
-    assert result["next_page"] == 3
+    assert result["next_page"] is None
     assert result["items"][0]["id"] == "file-1"
     assert "content" not in str(result["items"])
 
 
 @pytest.mark.asyncio
-async def test_list_knowledge_files_clamps_limit_and_computes_next_page() -> None:
+async def test_list_knowledge_files_uses_fixed_page_size_and_computes_next_page() -> None:
     client = OpenWebUIClient(base_url="https://webui.example")
     client.get = AsyncMock(
         return_value={
@@ -112,7 +112,7 @@ async def test_list_knowledge_files_clamps_limit_and_computes_next_page() -> Non
         }
     )
 
-    result = await client.list_knowledge_files("kb-1", "token", page=1, limit=100)
+    result = await client.list_knowledge_files("kb-1", "token", page=1)
 
     client.get.assert_awaited_once_with(
         "/api/v1/knowledge/kb-1/files",
@@ -128,10 +128,10 @@ async def test_list_knowledge_files_clamps_limit_and_computes_next_page() -> Non
             "total": 45,
         }
     )
-    result = await client.list_knowledge_files("kb-1", "token", page=2, limit=20)
+    result = await client.list_knowledge_files("kb-1", "token", page=2)
 
-    assert result["limit"] == 20
-    assert result["next_page"] == 3
+    assert result["limit"] == 30
+    assert result["next_page"] is None
 
 
 @pytest.mark.asyncio
@@ -144,7 +144,7 @@ async def test_list_knowledge_files_does_not_clamp_page() -> None:
         }
     )
 
-    result = await client.list_knowledge_files("kb-1", "token", page=500, limit=30)
+    result = await client.list_knowledge_files("kb-1", "token", page=500)
 
     client.get.assert_awaited_once_with(
         "/api/v1/knowledge/kb-1/files",
@@ -326,3 +326,28 @@ async def test_add_knowledge_file_without_wait_still_uploads_in_background() -> 
     )
 
     assert "process_in_background" not in client._upload_file_bytes.await_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_update_file_content_rejects_file_outside_collection() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.list_knowledge_files = AsyncMock(
+        return_value={"items": [{"id": "other-file"}], "next_page": None}
+    )
+    client.post = AsyncMock()
+    with pytest.raises(ValueError, match="not attached"):
+        await client.update_file_content("f1", "revised", "token", knowledge_id="kb-1")
+    client.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_update_file_content_verifies_membership_before_write() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.list_knowledge_files = AsyncMock(
+        return_value={"items": [{"id": "f1"}], "next_page": None}
+    )
+    client.post = AsyncMock(return_value={"content": "revised"})
+    await client.update_file_content("f1", "revised", "token", knowledge_id="kb-1")
+    client.post.assert_awaited_once_with(
+        "/api/v1/files/f1/data/content/update", "token", json={"content": "revised"}
+    )

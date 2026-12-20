@@ -8,8 +8,8 @@
   version, `MCP_PROFILE`, and runtime-active MCP tools after profile filtering).
   Tool names come from ``advertised_mcp_tool_names`` (FastMCP 4 ``await mcp.list_tools()``).
 - `list_knowledge_files` for metadata-only paginated KB file listings
-  (`GET /api/v1/knowledge/{id}/files`, `include_content=false`); MCP enforces
-  `limit` ≤ 30 for pagination.
+  (`GET /api/v1/knowledge/{id}/files`, `include_content=false`); MCP uses fixed
+  30-item pages for consistent member and admin pagination.
 - `get_file_processing_status` via `GET /api/v1/files/{id}/process/status`
   (`stream=false`).
 - `get_knowledge_base` now returns sanitized KB metadata without embedded file
@@ -44,6 +44,15 @@
 - `update_note_access` and `update_tool_access` for dedicated note and custom tool access endpoints.
 
 ### Changed
+
+- Return one 50-file metadata page from list_files instead of scanning the entire instance.
+- Preserve exact line endings in paginated extracted text reads.
+- Normalize a global filename search with no matches to an empty result.
+- Allow an optional collection membership check on file content updates.
+- Support rename-only tool connection updates without resubmitting the exposure filter.
+- Accept the observed native model version ID as a preflight stale-edit check.
+- Add standard MCP read-only and destructive operation annotations.
+- Share model create/update payload construction and record actual provided update fields.
 
 - Note creation and updates now send markdown through Open WebUI's `data.content.md`
   field. Automatic mutation Notes are removed; successful writes are logged and

@@ -1,6 +1,6 @@
 # Open WebUI MCP Server
 
-An MCP (Model Context Protocol) server that exposes Open WebUI's admin APIs as tools, allowing AI assistants to manage users, groups, models, knowledge bases, and more.
+An MCP (Model Context Protocol) server that exposes Open WebUI's permission-scoped management and admin APIs as tools, allowing AI assistants to manage users, groups, models, knowledge bases, and more.
 
 List tools return compact indexes containing identifiers and discovery metadata. Use the corresponding `get_*` tool when the full configuration, content, memberships, or permissions are needed.
 
@@ -13,18 +13,23 @@ improvement with the user, incorporate feedback, and apply approved changes.
 
 - Read the saved model with `get_model`. Use `update_model.system_prompt` for
   the complete revised instructions, preserving unrelated content and the ID.
+  Pass the observed `version_id` as `expected_version_id` to detect intervening edits
+  before the write. Open WebUI does not expose an atomic version precondition.
   Use `commit_message` to record the reason in native model history on Open
   WebUI versions supporting it (verified against v0.13.4 source).
 - Use `list_tools` to discover available tool IDs. `update_model.tool_ids`
   replaces the default selections for new chats, subject to tool access.
 - For knowledge, use scoped file search and paginated content reads before
-  replacing text via `update_file_content`. Verify the result. Changes affect
+  replacing text via `update_file_content`, including `knowledge_id` for scope.
+  File read pages preserve line endings so their content can be concatenated.
+  Verify the result. Changes affect
   every collection referencing that file. Open WebUI v0.13.4 reindexes those
   collections but exposes no equivalent native knowledge-file revision history.
 - For installations with a separate member connection, expose both
   `list_tools` and `update_file_content` in its persisted tool filter.
   The admin-only `update_tool_server_config` can rename the connection to
-  Continuous Improvement while preserving its stable ID.
+  WebUI Management while preserving its stable ID. Use WebUI Admin for the admin
+  connection. Name and description changes can omit the tool filter.
 
 ## Features
 
@@ -159,7 +164,7 @@ model = await client.create_model(
 
 ## Available Tools
 
-The tables below describe the local runtime's broad administrative inventory.
+The tables below describe available management operations. Actual availability depends on the runtime profile and the authenticated user.
 `delete_skill` is exposed in local and admin profiles. `delete_file` is exposed
 only in the admin profile. Both are unavailable in the member profile. Use
 `OPENWEBUI_DISABLED_TOOLS` to exclude additional tools when needed.
@@ -171,7 +176,6 @@ only in the admin profile. Both are unavailable in the member profile. Use
 | `list_users` | List all users | Admin |
 | `get_user` | Get specific user details | Admin |
 | `update_user_role` | Change user role | Admin |
-| `delete_user` | Delete a user | Admin |
 
 ### Group Management
 | Tool | Description | Permission |
@@ -182,7 +186,6 @@ only in the admin profile. Both are unavailable in the member profile. Use
 | `update_group` | Update name, description, or parent; omit `parent_group_id` to leave parent unchanged, set it to `null` to move to root | Admin |
 | `add_user_to_group` | Add user to group | Admin |
 | `remove_user_from_group` | Remove user from group | Admin |
-| `delete_group` | Delete a group | Admin |
 
 ### Model Management
 | Tool | Description | Permission |
@@ -191,13 +194,12 @@ only in the admin profile. Both are unavailable in the member profile. Use
 | `list_models` | List the authenticated user's effective models; filter with `kind=all`, `custom`, or `base` | Any |
 | `get_model` | Get model configuration | Any |
 | `validate_model_configuration` | Read-only validation for the **current caller** of a saved custom model's base model, tools, skills, knowledge bindings, `params.function_calling`, and stored vs globally-gated settings | Any |
-| `test_saved_model_generation` | Explicit plain `POST /api/chat/completions` smoke test (no chat persistence, no tool loop); **may incur provider cost** | Admin; local profile only |
+| `test_saved_model_generation` | Explicit plain `POST /api/chat/completions` smoke test (no chat persistence, no tool loop); **may incur provider cost** | Admin and local profiles |
 | `create_model` | Create custom model with model-level instructions, knowledge collections, tools, capabilities, builtin tools, skills, default features, and quick-start suggestions | Admin |
 | `update_model` | Update model-level instructions, knowledge collections, tools, `function_calling`, capabilities, builtin tools, skills, default features, settings, access grants, and quick-start suggestions while preserving omitted fields | Admin; member profile, permission-scoped |
 | `set_model_visibility` | Hide or show a base or Workspace model in the selector without changing whether it can be used | Admin |
 | `set_model_enabled` | Enable or disable a base or Workspace model instance-wide | Admin |
 | `update_model_access` | Set grants for a custom, provider, or base model | Admin |
-| `delete_model` | Delete a model | Admin |
 
 `list_models` defaults to the authenticated user's `/api/models` response. Its
 optional filters are `kind` (`all`, `custom`, or `base`), exact `provider` and
@@ -284,7 +286,7 @@ An empty `access_grants` list clears sharing on the folder.
 | Tool | Description | Permission |
 |------|-------------|------------|
 | `get_tool_servers` | Read configured MCP/OpenAPI tool-server connections | Admin |
-| `update_tool_server_config` | Update one connection's exposed-tool filter and optional description while preserving all other configuration | Admin |
+| `update_tool_server_config` | Update one connection's name, description or exposed-tool filter while preserving omitted fields | Admin |
 
 The filter is applied by Open WebUI after it discovers tools from the server.
 When a member profile gains a tool, update both the MCP profile allowlist and
@@ -324,13 +326,13 @@ it is unavailable to the member profile.
 | `create_knowledge_base` | Create knowledge base | Any |
 | `update_knowledge_base` | Update knowledge base name/description | Owner |
 | `update_knowledge_access` | Replace knowledge base access grants | Owner, write access, or admin |
-| `delete_knowledge_base` | Delete knowledge base | Owner |
 | `add_knowledge_file` | Upload text/binary content or attach an existing file to a knowledge base | Member profile |
 
 `get_knowledge_base` uses `GET /api/v1/knowledge/{id}` and projects safe KB fields
 only. Use `list_knowledge_files` (`GET /api/v1/knowledge/{id}/files`,
-`include_content=false`, `page`/`limit`) for file metadata. MCP caps `limit` at 30
-(Open WebUI collection page size); `next_page` uses that enforced size.
+`include_content=false`, `page`/`limit`) for file metadata. MCP uses a fixed page size of 30 for all
+callers (Open WebUI only allows administrators to change it); `next_page` uses
+that size.
 
 `add_knowledge_file` accepts exactly one source: `content` (markdown/text),
 `content_base64` (binary), or `file_id` (already uploaded, e.g. from chat
@@ -359,7 +361,7 @@ and chat mutations.
 | Tool | Description | Permission |
 |------|-------------|------------|
 | `upload_file` | Upload an absolute local file path, optionally linking it to a knowledge base | Any, subject to Open WebUI permissions |
-| `list_files` | List uploaded files | Any |
+| `list_files` | List a 50-file metadata page, following `next_page` | Any |
 | `search_files` | Search by filename; global `GET /api/v1/files/search` or, with `knowledge_id`, paginated `GET /api/v1/knowledge/{id}/files` (max 34 pages; `scan_limit_reached` when capped) | Any |
 | `get_file` | Get content-free file metadata including listing fields (`user_id`, timestamps, hash) | Any |
 | `get_file_processing_status` | Read ingestion status (`pending`, `processing`, `completed`, `failed`) | Any with file read access |
@@ -377,8 +379,6 @@ to verify the replacement. The original uploaded binary is unaffected.
 |------|-------------|------------|
 | `list_chats` | List user's chats | Own |
 | `get_chat` | Get chat messages | Own |
-| `delete_chat` | Delete a chat | Own |
-| `delete_all_chats` | Delete all chats | Own |
 
 ### Custom Tools and Notes
 | Tool | Description | Permission |
@@ -407,17 +407,15 @@ grants.
 
 ```bash
 # Clone the repo
-git clone https://github.com/troylar/open-webui-mcp-server.git
+git clone https://github.com/jfbloom22/open-webui-mcp-server.git
 cd open-webui-mcp-server
 
-# Install dev dependencies
-pip install -e ".[dev]"
+# Install locked dependencies and dev tools
+uv sync --locked --extra dev
 
-# Run tests
-pytest
-
-# Run linter
-ruff check src/
+# Run tests and lint
+uv run --extra dev pytest -q
+uv run --extra dev ruff check src tests
 ```
 
 ## License

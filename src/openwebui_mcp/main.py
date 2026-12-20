@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
 from fastmcp import Context, FastMCP
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, model_validator
 
 from .client import UNSET, OpenWebUIClient
@@ -258,11 +259,13 @@ class DefaultPromptSuggestionsParam(BaseModel):
     )
 
 
-class ModelCreateParam(BaseModel):
-    id: str = Field(description="Model ID (slug-format)")
-    name: str = Field(description="Display name")
-    base_model_id: str = Field(description="Base model ID")
-    system_prompt: Optional[str] = Field(default=None, description="System prompt")
+class ModelSettings(BaseModel):
+    """Shared settings for creating and editing saved Workspace models."""
+
+    system_prompt: Optional[str] = Field(
+        default=None,
+        description="Full system prompt; preserve unrelated instructions and model ID when editing",
+    )
     temperature: Optional[float] = Field(default=None, description="Temperature (0.0-2.0)")
     reasoning_effort: Optional[str] = Field(
         default=None,
@@ -278,7 +281,13 @@ class ModelCreateParam(BaseModel):
         default=None, description="Presence penalty (-2.0-2.0), when supported"
     )
     max_tokens: Optional[int] = Field(default=None, description="Max tokens")
-    tool_ids: Optional[list[str]] = Field(default=None, description="Open WebUI tool server IDs")
+    tool_ids: Optional[list[str]] = Field(
+        default=None,
+        description=(
+            "Complete list of tool IDs selected by default in new chats. Use list_tools and "
+            "preserve existing selections unless changing them. [] clears defaults."
+        ),
+    )
     knowledge_ids: Optional[list[str]] = Field(
         default=None,
         description="Knowledge base IDs attached to this model; model-level project knowledge",
@@ -286,7 +295,8 @@ class ModelCreateParam(BaseModel):
     suggestion_prompts: Optional[list[PromptSuggestionParam]] = Field(
         default=None,
         description=(
-            "Model-specific quick-start suggestions. Omit to use Open WebUI defaults. "
+            "Model-specific quick-start suggestions. Omit to preserve settings or use "
+            "defaults on create. "
             "These are not reusable slash-command prompts."
         ),
     )
@@ -324,9 +334,15 @@ class ModelCreateParam(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _reject_null_workspace_meta_fields(self) -> "ModelCreateParam":
+    def _reject_null_workspace_meta_fields(self) -> "ModelSettings":
         _reject_explicit_null_workspace_meta_fields(self)
         return self
+
+
+class ModelCreateParam(ModelSettings):
+    id: str = Field(description="Model ID (slug-format)")
+    name: str = Field(description="Display name")
+    base_model_id: str = Field(description="Base model ID")
 
 
 class ModelIdParam(BaseModel):
@@ -389,9 +405,16 @@ class ModelAccessParam(BaseModel):
     )
 
 
-class ModelUpdateParam(BaseModel):
+class ModelUpdateParam(ModelSettings):
     model_id: str = Field(
         description="Stable saved Workspace model ID; use your own model ID for self-improvement"
+    )
+    expected_version_id: Optional[str] = Field(
+        default=None,
+        description=(
+            "Version ID from get_model when preparing the change. A different current version "
+            "prevents the write; re-read and reconcile before retrying."
+        ),
     )
     commit_message: Optional[str] = Field(
         default=None,
@@ -402,86 +425,35 @@ class ModelUpdateParam(BaseModel):
     )
     base_model_id: Optional[str] = Field(default=None, description="New base model ID")
     name: Optional[str] = Field(default=None, description="New display name")
-    system_prompt: Optional[str] = Field(
-        default=None,
-        description=(
-            "Full revised system prompt, preserving unrelated instructions and the model ID"
-        ),
-    )
-    temperature: Optional[float] = Field(default=None, description="New temperature")
-    reasoning_effort: Optional[str] = Field(
-        default=None,
-        description="New reasoning effort, when supported by the base model",
-    )
-    top_p: Optional[float] = Field(
-        default=None, description="New nucleus sampling threshold (0.0-1.0)"
-    )
-    frequency_penalty: Optional[float] = Field(
-        default=None, description="New frequency penalty (-2.0-2.0), when supported"
-    )
-    presence_penalty: Optional[float] = Field(
-        default=None, description="New presence penalty (-2.0-2.0), when supported"
-    )
-    max_tokens: Optional[int] = Field(default=None, description="New max tokens")
     clear_params: Optional[list[str]] = Field(
         default=None,
         description="Stored model parameter keys to remove, such as temperature",
     )
-    tool_ids: Optional[list[str]] = Field(
-        default=None,
-        description=(
-            "Complete list of tool IDs selected by default in new chats. Use list_tools and "
-            "preserve existing selections unless changing them. [] clears defaults."
-        ),
-    )
-    knowledge_ids: Optional[list[str]] = Field(
-        default=None,
-        description="Knowledge base IDs attached to this model; model-level project knowledge",
-    )
-    suggestion_prompts: Optional[list[PromptSuggestionParam]] = Field(
-        default=None,
-        description=(
-            "Replace this model's quick-start suggestions. Omit to preserve existing values. "
-            "These are not reusable slash-command prompts."
-        ),
-    )
-    access_grants: Optional[list[dict[str, Any]]] = Field(
-        default=None, description="Open WebUI access grants"
-    )
-    description: Optional[str] = Field(
-        default=None,
-        description="User-facing workspace model description stored in meta.description",
-    )
-    function_calling: Optional[Literal["native", "legacy"]] = Field(
-        default=None,
-        description="Tool-calling mode when supported: native or legacy",
-    )
-    capabilities: Optional[dict[str, bool]] = Field(
-        default=None,
-        description=(
-            "Capability flags merged into meta.capabilities; omit keys to preserve existing values"
-        ),
-    )
-    builtin_tools: Optional[dict[str, bool]] = Field(
-        default=None,
-        description="Per-tool builtin toggles merged into meta.builtinTools",
-    )
-    skill_ids: Optional[list[str]] = Field(
-        default=None,
-        description="Skill IDs stored in meta.skillIds; pass an empty list to clear",
-    )
-    default_feature_ids: Optional[list[str]] = Field(
-        default=None,
-        description=(
-            "Default UI feature IDs in meta.defaultFeatureIds; pass [] to store an "
-            "empty list (overrides instance defaults; unlike skill_ids)"
-        ),
-    )
 
-    @model_validator(mode="after")
-    def _reject_null_workspace_meta_fields(self) -> "ModelUpdateParam":
-        _reject_explicit_null_workspace_meta_fields(self)
-        return self
+
+_MODEL_PARAM_FIELDS = {
+    "system_prompt",
+    "temperature",
+    "reasoning_effort",
+    "top_p",
+    "frequency_penalty",
+    "presence_penalty",
+    "max_tokens",
+    "function_calling",
+}
+
+
+def _model_payload_parts(
+    params: ModelCreateParam | ModelUpdateParam,
+) -> tuple[dict | None, dict | None]:
+    """Map shared model fields to Open WebUI's nested params and meta."""
+    model_params = params.model_dump(include=_MODEL_PARAM_FIELDS, exclude_none=True)
+    if "system_prompt" in model_params:
+        model_params["system"] = model_params.pop("system_prompt")
+    model_meta = params.model_dump(include={"tool_ids", "suggestion_prompts"}, exclude_none=True)
+    if "tool_ids" in model_meta:
+        model_meta["toolIds"] = model_meta.pop("tool_ids")
+    return model_params or None, model_meta or None
 
 
 class KnowledgeCreateParam(BaseModel):
@@ -507,18 +479,13 @@ class KnowledgeAccessParam(BaseModel):
 class KnowledgeFilesListParam(BaseModel):
     knowledge_id: str = Field(description="Knowledge base ID")
     page: int = Field(default=1, ge=1, description="Page number (Open WebUI uses page, not cursor)")
-    limit: int = Field(
-        default=30,
-        ge=1,
-        le=30,
-        description="Page size (capped at Open WebUI collection page size of 30)",
-    )
 
 
 class ToolServerConfigUpdateParam(BaseModel):
     server_id: str = Field(description="Open WebUI tool server ID")
-    function_name_filter_list: list[str] = Field(
-        description=("Exact tool names to expose; use an empty list to expose all tools")
+    function_name_filter_list: Optional[list[str]] = Field(
+        default=None,
+        description="Tool names to expose. Omit to preserve the filter; [] exposes all tools.",
     )
     description: Optional[str] = Field(
         default=None, description="Optional replacement tool server description"
@@ -540,6 +507,10 @@ class ConnectionModelIdsUpdateParam(BaseModel):
     model_ids: list[str] = Field(
         description="Replacement Model IDs; an empty list enables provider discovery"
     )
+
+
+class FileListParam(BaseModel):
+    page: int = Field(default=1, ge=1, description="Page number; fixed page size of 50")
 
 
 class FileIdParam(BaseModel):
@@ -598,6 +569,10 @@ class FileUploadParam(BaseModel):
 
 class FileContentParam(BaseModel):
     file_id: str = Field(description="Existing file ID from list_knowledge_files or search_files")
+    knowledge_id: Optional[str] = Field(
+        default=None,
+        description="If supplied, verify the file belongs to this collection before updating",
+    )
     content: str = Field(
         description="Complete replacement text or Markdown, including all text to preserve"
     )
@@ -843,7 +818,7 @@ class ChannelMessageIdParam(BaseModel):
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_current_user(ctx: Context) -> dict[str, Any]:
     """Get the currently authenticated user's profile.
 
@@ -853,13 +828,13 @@ async def get_current_user(ctx: Context) -> dict[str, Any]:
     return await get_client().get_current_user(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_users(ctx: Context) -> dict[str, Any]:
     """List all users in Open WebUI. ADMIN ONLY."""
     return await get_client().list_users(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_user(params: UserIdParam, ctx: Context) -> dict[str, Any]:
     """Get details for a specific user. ADMIN ONLY."""
     return await get_client().get_user(params.user_id, get_user_token())
@@ -871,7 +846,7 @@ async def update_user_role(params: UserRoleParam, ctx: Context) -> dict[str, Any
     return await get_client().update_user_role(params.user_id, params.role, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_user(params: UserIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a user. ADMIN ONLY. WARNING: Cannot be undone!"""
     return await get_client().delete_user(params.user_id, get_user_token())
@@ -882,7 +857,7 @@ async def delete_user(params: UserIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_groups(ctx: Context) -> dict[str, Any]:
     """List all groups with their IDs, names, and member counts."""
     return await get_client().list_groups(get_user_token())
@@ -899,7 +874,7 @@ async def create_group(params: GroupCreateParam, ctx: Context) -> dict[str, Any]
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_group(params: GroupIdParam, ctx: Context) -> dict[str, Any]:
     """Get details for a specific group including members."""
     return await get_client().get_group(params.group_id, get_user_token())
@@ -934,7 +909,7 @@ async def remove_user_from_group(params: GroupUserParam, ctx: Context) -> dict[s
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_group(params: GroupIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a group. ADMIN ONLY. Removes all users from the group."""
     return await get_client().delete_group(params.group_id, get_user_token())
@@ -945,7 +920,7 @@ async def delete_group(params: GroupIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_models(ctx: Context, params: Optional[ModelListParam] = None) -> dict[str, Any]:
     """List models accessible to the current user.
 
@@ -965,7 +940,7 @@ async def list_models(ctx: Context, params: Optional[ModelListParam] = None) -> 
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_model(params: ModelIdParam, ctx: Context) -> dict[str, Any]:
     """Read a saved model configuration, including instructions, knowledge and default tools.
 
@@ -975,7 +950,7 @@ async def get_model(params: ModelIdParam, ctx: Context) -> dict[str, Any]:
     return await get_client().get_model(params.model_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_environment_info(ctx: Context) -> dict[str, Any]:
     """Report Open WebUI version/deployment ID and MCP adapter capabilities.
 
@@ -993,7 +968,7 @@ async def get_environment_info(ctx: Context) -> dict[str, Any]:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def validate_model_configuration(params: ModelIdParam, ctx: Context) -> dict[str, Any]:
     """Validate a saved custom model's references and stored settings.
 
@@ -1037,36 +1012,14 @@ async def create_model(params: ModelCreateParam, ctx: Context) -> dict[str, Any]
     For folder/project-level instructions or knowledge, use ``create_folder``
     or ``update_folder`` instead.
     """
-    model_params = {}
-    if params.system_prompt:
-        model_params["system"] = params.system_prompt
-    if params.temperature is not None:
-        model_params["temperature"] = params.temperature
-    if params.reasoning_effort is not None:
-        model_params["reasoning_effort"] = params.reasoning_effort
-    if params.top_p is not None:
-        model_params["top_p"] = params.top_p
-    if params.frequency_penalty is not None:
-        model_params["frequency_penalty"] = params.frequency_penalty
-    if params.presence_penalty is not None:
-        model_params["presence_penalty"] = params.presence_penalty
-    if params.max_tokens is not None:
-        model_params["max_tokens"] = params.max_tokens
-    if params.function_calling is not None:
-        model_params["function_calling"] = params.function_calling
-    model_meta = {"toolIds": params.tool_ids} if params.tool_ids is not None else None
-    if params.suggestion_prompts is not None:
-        model_meta = model_meta or {}
-        model_meta["suggestion_prompts"] = [
-            suggestion.model_dump() for suggestion in params.suggestion_prompts
-        ]
+    model_params, model_meta = _model_payload_parts(params)
     token = get_user_token()
     result = await get_client().create_model(
         id=params.id,
         name=params.name,
         base_model_id=params.base_model_id,
         meta=model_meta,
-        params=model_params if model_params else None,
+        params=model_params,
         access_grants=params.access_grants,
         knowledge_ids=params.knowledge_ids,
         description=_unsetable_field(params, "description"),
@@ -1112,6 +1065,8 @@ async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]
     system_prompt, preserving unrelated instructions and the model ID. For default
     tools, use list_tools and pass the complete desired tool_ids list. These are
     selected in new chats when accessible to the user. Omit unrelated fields.
+    Pass the observed version_id as expected_version_id to check for intervening edits
+    before the API write. This check is not an atomic version precondition.
     Include a concise commit_message describing the improvement and read get_model
     afterward to verify the persisted settings and version_id (when available).
 
@@ -1120,43 +1075,7 @@ async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]
     reusable wherever the model is used. For instance-wide default suggestions,
     use ``update_default_prompt_suggestions`` instead.
     """
-    model_params = None
-    if (
-        params.system_prompt is not None
-        or params.temperature is not None
-        or params.reasoning_effort is not None
-        or params.top_p is not None
-        or params.frequency_penalty is not None
-        or params.presence_penalty is not None
-        or params.max_tokens is not None
-        or params.function_calling is not None
-    ):
-        model_params = {}
-        if params.system_prompt is not None:
-            model_params["system"] = params.system_prompt
-        if params.temperature is not None:
-            model_params["temperature"] = params.temperature
-        if params.reasoning_effort is not None:
-            model_params["reasoning_effort"] = params.reasoning_effort
-        if params.top_p is not None:
-            model_params["top_p"] = params.top_p
-        if params.frequency_penalty is not None:
-            model_params["frequency_penalty"] = params.frequency_penalty
-        if params.presence_penalty is not None:
-            model_params["presence_penalty"] = params.presence_penalty
-        if params.max_tokens is not None:
-            model_params["max_tokens"] = params.max_tokens
-        if params.function_calling is not None:
-            model_params["function_calling"] = params.function_calling
-    if params.system_prompt is not None:
-        model_params = model_params or {}
-        model_params["system"] = params.system_prompt
-    model_meta = {"toolIds": params.tool_ids} if params.tool_ids is not None else None
-    if params.suggestion_prompts is not None:
-        model_meta = model_meta or {}
-        model_meta["suggestion_prompts"] = [
-            suggestion.model_dump() for suggestion in params.suggestion_prompts
-        ]
+    model_params, model_meta = _model_payload_parts(params)
     token = get_user_token()
     result = await get_client().update_model(
         params.model_id,
@@ -1173,36 +1092,18 @@ async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]
         skill_ids=_unsetable_field(params, "skill_ids"),
         default_feature_ids=_unsetable_field(params, "default_feature_ids"),
         api_key=token,
-        **({"commit_message": params.commit_message} if params.commit_message is not None else {}),
+        commit_message=params.commit_message,
+        expected_version_id=params.expected_version_id,
     )
     return log_mutation(
         "model.update",
         params.model_id,
         [
             field
-            for field, value in {
-                "name": params.name,
-                "system_prompt": params.system_prompt,
-                "temperature": params.temperature,
-                "reasoning_effort": params.reasoning_effort,
-                "top_p": params.top_p,
-                "frequency_penalty": params.frequency_penalty,
-                "presence_penalty": params.presence_penalty,
-                "max_tokens": params.max_tokens,
-                "function_calling": params.function_calling,
-                "clear_params": params.clear_params,
-                "base_model_id": params.base_model_id,
-                "tool_ids": params.tool_ids,
-                "knowledge_ids": params.knowledge_ids,
-                "suggestion_prompts": params.suggestion_prompts,
-                "access_grants": params.access_grants,
-                "description": _unsetable_field(params, "description"),
-                "capabilities": _unsetable_field(params, "capabilities"),
-                "builtin_tools": _unsetable_field(params, "builtin_tools"),
-                "skill_ids": _unsetable_field(params, "skill_ids"),
-                "default_feature_ids": _unsetable_field(params, "default_feature_ids"),
-            }.items()
-            if value is not UNSET and value is not None
+            for field in params.model_dump(
+                exclude={"model_id", "commit_message", "expected_version_id"}, exclude_unset=True
+            )
+            if getattr(params, field) is not None or field == "description"
         ],
         result,
     )
@@ -1246,7 +1147,7 @@ async def set_model_enabled(params: ModelEnabledParam, ctx: Context) -> dict[str
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_model(params: ModelIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a custom model. ADMIN ONLY."""
     return await get_client().delete_model(params.model_id, get_user_token())
@@ -1271,35 +1172,33 @@ async def update_model_access(params: ModelAccessParam, ctx: Context) -> dict[st
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_knowledge_bases(ctx: Context) -> dict[str, Any]:
     """List all knowledge bases with their IDs, names, and descriptions."""
     return await get_client().list_knowledge(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_knowledge_base(params: KnowledgeIdParam, ctx: Context) -> dict[str, Any]:
     """Get knowledge-base metadata without embedded file content arrays."""
     return await get_client().get_knowledge(params.knowledge_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_knowledge_files(params: KnowledgeFilesListParam, ctx: Context) -> dict[str, Any]:
     """List files in a knowledge base with metadata-only bounded pagination.
 
     Uses ``GET /api/v1/knowledge/{id}/files`` with ``include_content=false``.
-    ``limit`` is capped at 30 (Open WebUI collection page size); ``next_page`` uses
-    that enforced page size.
+    Fixed page size 30 for all user roles. Continue with next_page until null.
     """
     return await get_client().list_knowledge_files(
         params.knowledge_id,
         get_user_token(),
         page=params.page,
-        limit=params.limit,
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_file_processing_status(params: FileIdParam, ctx: Context) -> dict[str, Any]:
     """Get a file's ingestion/processing status (``GET /api/v1/files/{id}/process/status``)."""
     return await get_client().get_file_processing_status(params.file_id, get_user_token())
@@ -1350,7 +1249,7 @@ async def update_knowledge_access(params: KnowledgeAccessParam, ctx: Context) ->
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_knowledge_base(params: KnowledgeIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a knowledge base and all its files. WARNING: Cannot be undone!"""
     return await get_client().delete_knowledge(params.knowledge_id, get_user_token())
@@ -1361,10 +1260,10 @@ async def delete_knowledge_base(params: KnowledgeIdParam, ctx: Context) -> dict[
 # =============================================================================
 
 
-@mcp.tool()
-async def list_files(ctx: Context) -> dict[str, Any]:
-    """List all uploaded files with metadata."""
-    return await get_client().list_files(get_user_token())
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
+async def list_files(ctx: Context, params: Optional[FileListParam] = None) -> dict[str, Any]:
+    """List one 50-file metadata page. Follow next_page, or use search_files for a filename."""
+    return await get_client().list_files(get_user_token(), page=params.page if params else 1)
 
 
 @mcp.tool()
@@ -1379,7 +1278,7 @@ async def upload_file(params: FileUploadParam, ctx: Context) -> dict[str, Any]:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def search_files(params: FileSearchParam, ctx: Context) -> dict[str, Any]:
     """Search uploaded files by filename pattern (metadata only).
 
@@ -1399,15 +1298,19 @@ async def search_files(params: FileSearchParam, ctx: Context) -> dict[str, Any]:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_file(params: FileIdParam, ctx: Context) -> dict[str, Any]:
     """Get metadata for a specific file."""
     return await get_client().get_file(params.file_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_file_content(params: FileContentReadParam, ctx: Context) -> dict[str, Any]:
-    """Read a bounded slice of extracted text (default 200 lines, max 500 per call)."""
+    """Read a bounded slice of extracted text (default 200 lines, max 500 per call).
+
+    Line endings are preserved. Concatenate content from successive pages exactly
+    to reconstruct the full text. Continue from end_line + 1 while has_more is true.
+    """
     return await get_client().get_file_content(
         params.file_id,
         get_user_token(),
@@ -1419,14 +1322,16 @@ async def get_file_content(params: FileContentReadParam, ctx: Context) -> dict[s
 
 @mcp.tool()
 async def add_knowledge_file(params: KnowledgeFileParam, ctx: Context) -> dict[str, Any]:
-    """Add a file to a knowledge collection.
+    """Upload a file or attach an existing file to a knowledge collection.
 
     Provide exactly one source:
     - content: markdown or text in the call (max 10 MiB)
     - content_base64: binary file bytes as base64 (max 10 MiB decoded)
     - file_id: an already-uploaded Open WebUI file, e.g. from <attached_files> in chat
 
-    For file_id, knowledge_id is required. For uploads, filename is required.
+    For file_id, knowledge_id is required. For uploads, filename is required;
+    knowledge_id is optional for standalone files. Wait for processing before
+    editing or retrieving the content.
     """
     if params.content is not None:
         filename = params.filename.strip()
@@ -1466,6 +1371,7 @@ async def update_file_content(params: FileContentParam, ctx: Context) -> dict[st
     """Replace the extracted text of an existing file, including knowledge files.
 
     Find the file ID with list_knowledge_files or search_files using knowledge_id.
+    Supply knowledge_id when editing a collection file to verify membership.
     Read the complete current text with get_file_content (paginate as needed).
     Submit the entire revised text, including unchanged sections. This replaces
     all extracted text. The file ID and knowledge attachments are preserved.
@@ -1474,10 +1380,12 @@ async def update_file_content(params: FileContentParam, ctx: Context) -> dict[st
     the resulting text with get_file_content afterward. If indexing fails, read
     the current text before deciding whether to retry. Do not add a duplicate file.
     """
-    return await get_client().update_file_content(params.file_id, params.content, get_user_token())
+    return await get_client().update_file_content(
+        params.file_id, params.content, get_user_token(), knowledge_id=params.knowledge_id
+    )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_file(params: FileIdParam, ctx: Context) -> dict[str, Any]:
     """Permanently delete one uploaded file by file ID (admin profile only).
 
@@ -1487,7 +1395,7 @@ async def delete_file(params: FileIdParam, ctx: Context) -> dict[str, Any]:
     return await get_client().delete_file(params.file_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_all_files(ctx: Context) -> dict[str, Any]:
     """Delete all files. ADMIN ONLY. WARNING: Cannot be undone!"""
     return await get_client().delete_all_files(get_user_token())
@@ -1498,7 +1406,7 @@ async def delete_all_files(ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_prompts(ctx: Context) -> dict[str, Any]:
     """List all prompt templates."""
     return await get_client().list_prompts(get_user_token())
@@ -1512,7 +1420,7 @@ async def create_prompt(params: PromptCreateParam, ctx: Context) -> dict[str, An
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_prompt(params: PromptIdParam, ctx: Context) -> dict[str, Any]:
     """Get a prompt template by its stable ID."""
     return await get_client().get_prompt(params.prompt_id, get_user_token())
@@ -1526,7 +1434,7 @@ async def update_prompt(params: PromptUpdateParam, ctx: Context) -> dict[str, An
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_prompt(params: PromptIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a prompt template."""
     return await get_client().delete_prompt(params.prompt_id, get_user_token())
@@ -1537,7 +1445,7 @@ async def delete_prompt(params: PromptIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_memories(ctx: Context) -> dict[str, Any]:
     """List all your stored memories."""
     return await get_client().list_memories(get_user_token())
@@ -1551,7 +1459,7 @@ async def add_memory(params: MemoryAddParam, ctx: Context) -> dict[str, Any]:
     return log_mutation("memory.add", "current-user", ["content"], result)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def query_memories(params: MemoryQueryParam, ctx: Context) -> dict[str, Any]:
     """Search memories using semantic similarity."""
     return await get_client().query_memories(params.content, params.k, get_user_token())
@@ -1565,13 +1473,13 @@ async def update_memory(params: MemoryUpdateParam, ctx: Context) -> dict[str, An
     return log_mutation("memory.update", params.memory_id, ["content"], result)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_memory(params: MemoryIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a specific memory."""
     return await get_client().delete_memory(params.memory_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_all_memories(ctx: Context) -> dict[str, Any]:
     """Delete all your memories. WARNING: Cannot be undone!"""
     return await get_client().delete_all_memories(get_user_token())
@@ -1588,25 +1496,25 @@ async def reset_memories(ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_chats(ctx: Context) -> dict[str, Any]:
     """List your chats."""
     return await get_client().list_chats(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_chat(params: ChatIdParam, ctx: Context) -> dict[str, Any]:
     """Get a chat's details and message history."""
     return await get_client().get_chat(params.chat_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_chat(params: ChatIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a chat."""
     return await get_client().delete_chat(params.chat_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_all_chats(ctx: Context) -> dict[str, Any]:
     """Delete all your chats. WARNING: Cannot be undone!"""
     return await get_client().delete_all_chats(get_user_token())
@@ -1635,7 +1543,7 @@ async def clone_chat(params: ChatIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_folders(ctx: Context) -> dict[str, Any]:
     """List folders/projects accessible to the current user."""
     return await get_client().list_folders(get_user_token())
@@ -1664,7 +1572,7 @@ async def create_folder(params: FolderCreateParam, ctx: Context) -> dict[str, An
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_folder(params: FolderIdParam, ctx: Context) -> dict[str, Any]:
     """Get full folder/project details, including instructions and attached knowledge."""
     return await get_client().get_folder(params.folder_id, get_user_token())
@@ -1714,7 +1622,7 @@ async def update_folder_access(params: FolderAccessParam, ctx: Context) -> dict[
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_folder(params: FolderIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a folder."""
     return await get_client().delete_folder(params.folder_id, get_user_token())
@@ -1725,7 +1633,7 @@ async def delete_folder(params: FolderIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_tools(ctx: Context) -> dict[str, Any]:
     """List the tool library available to the authenticated user (MCP, OpenAPI, custom).
 
@@ -1735,7 +1643,7 @@ async def list_tools(ctx: Context) -> dict[str, Any]:
     return await get_client().list_tools(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_tool(params: ToolIdParam, ctx: Context) -> dict[str, Any]:
     """Get details for a specific tool."""
     return await get_client().get_tool(params.tool_id, get_user_token())
@@ -1770,7 +1678,7 @@ async def update_tool(params: ToolUpdateParam, ctx: Context) -> dict[str, Any]:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_tool(params: ToolIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a tool."""
     return await get_client().delete_tool(params.tool_id, get_user_token())
@@ -1781,13 +1689,13 @@ async def delete_tool(params: ToolIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_functions(ctx: Context) -> dict[str, Any]:
     """List all functions (filters and pipes)."""
     return await get_client().list_functions(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_function(params: FunctionIdParam, ctx: Context) -> dict[str, Any]:
     """Get details for a specific function."""
     return await get_client().get_function(params.function_id, get_user_token())
@@ -1815,7 +1723,7 @@ async def toggle_function(params: FunctionIdParam, ctx: Context) -> dict[str, An
     return await get_client().toggle_function(params.function_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_function(params: FunctionIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a function."""
     return await get_client().delete_function(params.function_id, get_user_token())
@@ -1826,7 +1734,7 @@ async def delete_function(params: FunctionIdParam, ctx: Context) -> dict[str, An
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_skill(params: SkillIdParam, ctx: Context) -> bool:
     """Delete a skill that you own or can write. ADMIN / LOCAL ONLY."""
     return await get_client().delete_skill(params.skill_id, get_user_token())
@@ -1838,7 +1746,7 @@ async def set_skill_active(params: SkillActiveParam, ctx: Context) -> dict[str, 
     return await get_client().set_skill_active(params.skill_id, params.is_active, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_notes(ctx: Context) -> dict[str, Any]:
     """List all your notes."""
     return await get_client().list_notes(get_user_token())
@@ -1863,7 +1771,7 @@ async def update_note_access(params: NoteAccessParam, ctx: Context) -> dict[str,
     return log_mutation("note.access.update", params.note_id, ["access_grants"], result)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_note(params: NoteIdParam, ctx: Context) -> dict[str, Any]:
     """Get a specific note by ID."""
     return await get_client().get_note(params.note_id, get_user_token())
@@ -1877,7 +1785,7 @@ async def update_note(params: NoteUpdateParam, ctx: Context) -> dict[str, Any]:
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_note(params: NoteIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a note."""
     return await get_client().delete_note(params.note_id, get_user_token())
@@ -1888,7 +1796,7 @@ async def delete_note(params: NoteIdParam, ctx: Context) -> dict[str, Any]:
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_channels(ctx: Context) -> dict[str, Any]:
     """List all team chat channels."""
     return await get_client().list_channels(get_user_token())
@@ -1900,7 +1808,7 @@ async def create_channel(params: ChannelCreateParam, ctx: Context) -> dict[str, 
     return await get_client().create_channel(params.name, params.description, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_channel(params: ChannelIdParam, ctx: Context) -> dict[str, Any]:
     """Get details for a specific channel."""
     return await get_client().get_channel(params.channel_id, get_user_token())
@@ -1914,13 +1822,13 @@ async def update_channel(params: ChannelUpdateParam, ctx: Context) -> dict[str, 
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_channel(params: ChannelIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a channel and all its messages."""
     return await get_client().delete_channel(params.channel_id, get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_channel_messages(params: ChannelMessagesParam, ctx: Context) -> dict[str, Any]:
     """Get messages from a channel with pagination."""
     return await get_client().get_channel_messages(
@@ -1936,7 +1844,7 @@ async def post_channel_message(params: ChannelMessageParam, ctx: Context) -> dic
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
 async def delete_channel_message(params: ChannelMessageIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a message from a channel."""
     return await get_client().delete_channel_message(
@@ -1949,7 +1857,7 @@ async def delete_channel_message(params: ChannelMessageIdParam, ctx: Context) ->
 # =============================================================================
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_system_config(ctx: Context) -> dict[str, Any]:
     """Get system configuration. ADMIN ONLY.
 
@@ -1958,7 +1866,7 @@ async def get_system_config(ctx: Context) -> dict[str, Any]:
     return await get_client().get_config(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_default_prompt_suggestions(ctx: Context) -> dict[str, Any]:
     """Get instance-wide default quick-start suggestions. ADMIN ONLY.
 
@@ -1988,7 +1896,7 @@ async def update_default_prompt_suggestions(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def export_config(ctx: Context) -> dict[str, Any]:
     """Export system configuration. ADMIN ONLY.
 
@@ -1997,19 +1905,19 @@ async def export_config(ctx: Context) -> dict[str, Any]:
     return await get_client().export_config(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_banners(ctx: Context) -> dict[str, Any]:
     """Get system notification banners."""
     return await get_client().get_banners(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_models_config(ctx: Context) -> dict[str, Any]:
     """Get default models configuration (allowlisted fields). ADMIN ONLY."""
     return await get_client().get_models_config(get_user_token())
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_model_connections(ctx: Context) -> dict[str, Any]:
     """List provider connection IDs, discovery settings, and Model IDs. ADMIN ONLY.
 
@@ -2047,7 +1955,7 @@ async def set_connection_model_ids(
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def get_tool_servers(ctx: Context) -> dict[str, Any]:
     """Get tool server (MCP/OpenAPI) connection metadata. ADMIN ONLY.
 
@@ -2062,7 +1970,7 @@ async def update_tool_server_config(
 ) -> dict[str, Any]:
     """Update one tool server's exposed-tool filter, name and description. ADMIN ONLY.
 
-    This preserves all other tool-server connections and fields. An empty
+    This preserves omitted fields and all other connections. An explicit empty
     filter exposes every tool from the selected server.
     """
     token = get_user_token()
@@ -2071,15 +1979,15 @@ async def update_tool_server_config(
         params.function_name_filter_list,
         params.description,
         token,
-        **({"name": params.name} if params.name is not None else {}),
+        name=params.name,
     )
     return log_mutation(
         "tool_server.config.update",
         params.server_id,
         [
-            "function_name_filter_list",
-            *(["description"] if params.description is not None else []),
-            *(["name"] if params.name is not None else []),
+            field
+            for field in ("function_name_filter_list", "description", "name")
+            if getattr(params, field) is not None
         ],
         result,
     )

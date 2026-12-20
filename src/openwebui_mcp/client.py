@@ -286,7 +286,6 @@ class OpenWebUIClient:
                 knowledge_id,
                 api_key,
                 page=page,
-                limit=KNOWLEDGE_FILES_LIST_PAGE_SIZE,
             )
             for item in batch.get("items", []):
                 if isinstance(item, dict) and str(item.get("id")) == file_id:
@@ -758,9 +757,14 @@ class OpenWebUIClient:
         skill_ids: Optional[list[str]] | _UnsetType = UNSET,
         default_feature_ids: Optional[list[str]] | _UnsetType = UNSET,
         commit_message: Optional[str] = None,
+        expected_version_id: Optional[str] = None,
     ) -> dict:
         """Update a model while preserving fields required by the current API."""
         existing = await self.get_model(model_id, api_key)
+        if expected_version_id is not None and existing.get("version_id") != expected_version_id:
+            raise ValueError(
+                "Model version changed since it was read; re-read and reconcile before updating"
+            )
         model_params = {**(existing.get("params") or {}), **(params or {})}
         for key in clear_params or []:
             model_params.pop(key, None)
@@ -807,8 +811,6 @@ class OpenWebUIClient:
             ),
             "is_active": existing.get("is_active", True),
         }
-        if access_grants is not None:
-            data["access_grants"] = access_grants
         if commit_message is not None:
             data["commit_message"] = commit_message
         return await self.post("/api/v1/models/model/update", api_key, json=data)
@@ -998,15 +1000,14 @@ class OpenWebUIClient:
         api_key: Optional[str] = None,
         *,
         page: int = 1,
-        limit: int = KNOWLEDGE_FILES_LIST_PAGE_SIZE,
     ) -> dict[str, Any]:
         """List files in a knowledge base (metadata only, bounded pagination).
 
-        ``limit`` is clamped to ``KNOWLEDGE_FILES_LIST_PAGE_SIZE`` (30) before
-        ``next_page`` is derived; no role- or response-based page size inference.
+        Open WebUI grants variable page sizes only to admins. Always request the
+        default size of 30 so pagination works identically for every caller.
         """
         page = max(1, page)
-        limit = max(1, min(limit, KNOWLEDGE_FILES_LIST_PAGE_SIZE))
+        limit = KNOWLEDGE_FILES_LIST_PAGE_SIZE
         payload = await self.get(
             f"/api/v1/knowledge/{self._path_id(knowledge_id)}/files",
             api_key,
@@ -1130,37 +1131,21 @@ class OpenWebUIClient:
     # File Management
     # ==========================================================================
 
-    async def list_files(self, api_key: Optional[str] = None) -> dict:
-        """List all files as lightweight metadata, including every page."""
-
-        def knowledge_id(item: dict[str, Any]) -> Optional[str]:
-            meta = item.get("meta") or {}
-            data = meta.get("data") if isinstance(meta, dict) else None
-            return data.get("knowledge_id") if isinstance(data, dict) else None
-
-        first_page = await self.get("/api/v1/files/?page=1&content=false", api_key)
-        items = first_page.get("items")
-        total = first_page.get("total")
-        if isinstance(items, list) and isinstance(total, int):
-            all_items = list(items)
-            page = 2
-            while len(all_items) < total:
-                next_page = await self.get(f"/api/v1/files/?page={page}&content=false", api_key)
-                next_items = next_page.get("items")
-                if not isinstance(next_items, list) or not next_items:
-                    break
-                all_items.extend(next_items)
-                page += 1
-            payload = {**first_page, "items": all_items}
-        else:
-            payload = first_page
-
-        compacted = self._compact_collection(
-            payload,
-            ("id", "filename", "user_id", "hash", "created_at", "updated_at"),
-            {"knowledge_id": knowledge_id},
+    async def list_files(self, api_key: Optional[str] = None, *, page: int = 1) -> dict:
+        """List a single 50-file metadata page using Open WebUI's fixed page size."""
+        page_size = 50
+        page = max(1, page)
+        payload = await self.get(
+            "/api/v1/files/",
+            api_key,
+            params={"page": page, "content": False},
         )
-        return project_file_detail_response(compacted)
+        compacted = project_file_detail_response(payload)
+        total = int(compacted.get("total") or 0)
+        compacted["page"] = page
+        compacted["limit"] = page_size
+        compacted["next_page"] = page + 1 if total > page * page_size else None
+        return compacted
 
     async def upload_file(
         self,
@@ -1225,16 +1210,21 @@ class OpenWebUIClient:
                 skip=skip,
                 limit=limit,
             )
-        payload = await self.get(
-            "/api/v1/files/search",
-            api_key,
-            params={
-                "filename": filename,
-                "content": False,
-                "skip": skip,
-                "limit": limit,
-            },
-        )
+        try:
+            payload = await self.get(
+                "/api/v1/files/search",
+                api_key,
+                params={
+                    "filename": filename,
+                    "content": False,
+                    "skip": skip,
+                    "limit": limit,
+                },
+            )
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code == 404:
+                return {"data": []}
+            raise
         return compact_file_search_collection(payload)
 
     async def _search_files_in_knowledge(
@@ -1260,7 +1250,6 @@ class OpenWebUIClient:
                 knowledge_id,
                 api_key,
                 page=page,
-                limit=KNOWLEDGE_FILES_LIST_PAGE_SIZE,
             )
             for item in batch.get("items", []):
                 if not isinstance(item, dict):
@@ -1447,9 +1436,16 @@ class OpenWebUIClient:
         )
 
     async def update_file_content(
-        self, file_id: str, content: str, api_key: Optional[str] = None
+        self,
+        file_id: str,
+        content: str,
+        api_key: Optional[str] = None,
+        *,
+        knowledge_id: Optional[str] = None,
     ) -> dict:
         """Update the extracted content of a file."""
+        if knowledge_id:
+            await self._assert_file_in_knowledge(knowledge_id, file_id, api_key)
         return await self.post(
             f"/api/v1/files/{self._path_id(file_id)}/data/content/update",
             api_key,
@@ -2004,13 +2000,15 @@ class OpenWebUIClient:
     async def update_tool_server_config(
         self,
         server_id: str,
-        function_name_filter_list: list[str],
+        function_name_filter_list: Optional[list[str]] = None,
         description: Optional[str] = None,
         api_key: Optional[str] = None,
         *,
         name: Optional[str] = None,
     ) -> dict:
         """Update one tool server's filter, optional name and description (admin only)."""
+        if function_name_filter_list is None and description is None and name is None:
+            raise ValueError("Provide at least one connection field to update")
         config = await self._fetch_tool_servers_config(api_key)
         connections = config.get("TOOL_SERVER_CONNECTIONS", [])
         matching = [
@@ -2022,7 +2020,10 @@ class OpenWebUIClient:
             raise ValueError(f"Expected exactly one tool server with id {server_id!r}")
 
         connection = matching[0]
-        connection.setdefault("config", {})["function_name_filter_list"] = function_name_filter_list
+        if function_name_filter_list is not None:
+            connection.setdefault("config", {})["function_name_filter_list"] = (
+                function_name_filter_list
+            )
         if description is not None:
             connection.setdefault("info", {})["description"] = description
 

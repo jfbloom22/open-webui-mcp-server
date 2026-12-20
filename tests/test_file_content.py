@@ -47,3 +47,14 @@ def test_project_knowledge_detail_omits_raw_grants_and_meta_secrets() -> None:
         "external": {"provider": "s3"},
     }
     assert "secret" not in str(result)
+
+
+def test_paged_content_reconstructs_exact_text_including_line_endings() -> None:
+    original = "# Heading\r\n\r\nparagraph\nlast line\n"
+    chunks = [
+        project_bounded_file_content({"content": original}, start_line=page, max_lines=2)
+        for page in (1, 3)
+    ]
+    assert chunks[0]["has_more"] is True
+    assert chunks[1]["has_more"] is False
+    assert "".join(chunk["content"] for chunk in chunks) == original

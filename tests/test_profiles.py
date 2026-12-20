@@ -419,12 +419,14 @@ async def test_update_model_forwards_function_calling_and_commit_message(
             model_id="existing-model",
             function_calling="native",
             commit_message="Enable native tool calling",
+            expected_version_id="revision-1",
         ),
         Mock(),
     )
 
     assert client.update_model.await_args.kwargs["params"] == {"function_calling": "native"}
     assert client.update_model.await_args.kwargs["commit_message"] == "Enable native tool calling"
+    assert client.update_model.await_args.kwargs["expected_version_id"] == "revision-1"
 
 
 @pytest.mark.asyncio
@@ -691,3 +693,14 @@ async def test_log_mutation_logs_action_and_returns_result_unchanged(
 
     assert returned is result
     assert "model.update" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_improvement_tool_annotations_distinguish_reads_and_writes() -> None:
+    tools = {tool.name: tool for tool in await main.mcp.list_tools(run_middleware=False)}
+    for name in ("get_model", "get_file_content", "list_tools", "search_files"):
+        assert tools[name].annotations.read_only_hint is True
+    assert not (
+        tools["update_model"].annotations and tools["update_model"].annotations.read_only_hint
+    )
+    assert tools["delete_file"].annotations.destructive_hint is True

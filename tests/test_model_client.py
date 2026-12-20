@@ -846,3 +846,13 @@ async def test_add_user_to_group_uses_user_ids_payload() -> None:
         "token",
         json={"user_ids": ["user-1"]},
     )
+
+
+@pytest.mark.asyncio
+async def test_update_model_rejects_stale_version_before_write() -> None:
+    client = OpenWebUIClient(base_url="https://webui.example")
+    client.get_model = AsyncMock(return_value={"id": "agent", "version_id": "new"})
+    client.post = AsyncMock()
+    with pytest.raises(ValueError, match="Model version changed"):
+        await client.update_model("agent", params={"system": "revised"}, expected_version_id="old")
+    client.post.assert_not_called()

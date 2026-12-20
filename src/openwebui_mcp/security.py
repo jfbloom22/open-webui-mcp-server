@@ -471,8 +471,12 @@ def project_file_detail_record(item: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def compact_file_search_collection(payload: dict[str, Any]) -> dict[str, Any]:
+def compact_file_search_collection(payload: dict[str, Any] | list[Any]) -> dict[str, Any]:
     """Project search response lists to the narrow search allowlist."""
+    if isinstance(payload, list):
+        return {
+            "data": [project_file_search_record(item) for item in payload if isinstance(item, dict)]
+        }
     for key in ("items", "data"):
         items = payload.get(key)
         if isinstance(items, list):
@@ -480,10 +484,6 @@ def compact_file_search_collection(payload: dict[str, Any]) -> dict[str, Any]:
                 **{name: value for name, value in payload.items() if name != key},
                 key: [project_file_search_record(item) for item in items if isinstance(item, dict)],
             }
-    if isinstance(payload, list):
-        return {
-            "data": [project_file_search_record(item) for item in payload if isinstance(item, dict)]
-        }
     return project_file_search_record(payload) if isinstance(payload, dict) else payload
 
 
@@ -565,7 +565,7 @@ def project_bounded_file_content(
     bounded_max = max(1, min(max_lines, FILE_CONTENT_HARD_MAX_LINES))
     start = max(1, start_line)
     text = extract_file_content_text(payload)
-    lines = text.splitlines()
+    lines = text.splitlines(keepends=True)
     total = len(lines)
     if total == 0 or start > total:
         return {
@@ -580,7 +580,7 @@ def project_bounded_file_content(
     end_idx = min(total, start_idx + bounded_max)
     chunk = lines[start_idx:end_idx]
     return {
-        "content": "\n".join(chunk),
+        "content": "".join(chunk),
         "start_line": start,
         "end_line": end_idx,
         "line_count": len(chunk),
