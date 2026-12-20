@@ -19,6 +19,8 @@ def test_member_profile_allowlist_excludes_admin_surfaces() -> None:
     assert "update_folder" in main.MEMBER_PROFILE_TOOLS
     assert "update_folder_access" in main.MEMBER_PROFILE_TOOLS
     assert "add_knowledge_file" in main.MEMBER_PROFILE_TOOLS
+    assert "update_file_content" in main.MEMBER_PROFILE_TOOLS
+    assert "list_tools" in main.MEMBER_PROFILE_TOOLS
     assert "add_knowledge_text" not in main.MEMBER_PROFILE_TOOLS
     assert "update_knowledge_access" in main.MEMBER_PROFILE_TOOLS
     assert "list_users" not in main.MEMBER_PROFILE_TOOLS
@@ -334,6 +336,7 @@ def test_tool_server_config_schema_exposes_scoped_fields() -> None:
         "server_id",
         "function_name_filter_list",
         "description",
+        "name",
     }
 
 
@@ -402,7 +405,7 @@ async def test_model_handlers_forward_sampling_and_reasoning_parameters(
 
 
 @pytest.mark.asyncio
-async def test_update_model_forwards_function_calling_only(
+async def test_update_model_forwards_function_calling_and_commit_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = Mock()
@@ -412,11 +415,16 @@ async def test_update_model_forwards_function_calling_only(
     monkeypatch.setenv("OPENWEBUI_API_KEY", "session-token")
 
     await main.update_model(
-        main.ModelUpdateParam(model_id="existing-model", function_calling="native"),
+        main.ModelUpdateParam(
+            model_id="existing-model",
+            function_calling="native",
+            commit_message="Enable native tool calling",
+        ),
         Mock(),
     )
 
     assert client.update_model.await_args.kwargs["params"] == {"function_calling": "native"}
+    assert client.update_model.await_args.kwargs["commit_message"] == "Enable native tool calling"
 
 
 @pytest.mark.asyncio

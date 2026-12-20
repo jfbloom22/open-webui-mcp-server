@@ -366,6 +366,7 @@ async def test_update_model_can_clear_named_params_while_preserving_the_full_for
     await client.update_model(
         "the-steadfast-preacher",
         clear_params=["temperature"],
+        commit_message="Remove unused temperature override",
         api_key="token",
     )
 
@@ -378,6 +379,7 @@ async def test_update_model_can_clear_named_params_while_preserving_the_full_for
             "base_model_id": "gpt-5.6-terra",
             "meta": {"toolIds": ["progress_ledger"]},
             "params": {"max_tokens": 1800, "system": "Keep this"},
+            "commit_message": "Remove unused temperature override",
             "access_grants": [],
             "is_active": True,
         },

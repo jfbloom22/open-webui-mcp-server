@@ -640,6 +640,7 @@ async def test_update_tool_server_config_preserves_other_connections_and_fields(
         "member",
         ["list_folders", "update_folder"],
         description="Permission-scoped model, knowledge, and project management",
+        name="Continuous Improvement",
         api_key="token",
     )
 
@@ -654,6 +655,7 @@ async def test_update_tool_server_config_preserves_other_connections_and_fields(
                     "info": {
                         "id": "member",
                         "description": "Permission-scoped model, knowledge, and project management",
+                        "name": "Continuous Improvement",
                     },
                     "config": {
                         "enable": True,

@@ -757,6 +757,7 @@ class OpenWebUIClient:
         builtin_tools: Optional[dict[str, Any]] | _UnsetType = UNSET,
         skill_ids: Optional[list[str]] | _UnsetType = UNSET,
         default_feature_ids: Optional[list[str]] | _UnsetType = UNSET,
+        commit_message: Optional[str] = None,
     ) -> dict:
         """Update a model while preserving fields required by the current API."""
         existing = await self.get_model(model_id, api_key)
@@ -808,6 +809,8 @@ class OpenWebUIClient:
         }
         if access_grants is not None:
             data["access_grants"] = access_grants
+        if commit_message is not None:
+            data["commit_message"] = commit_message
         return await self.post("/api/v1/models/model/update", api_key, json=data)
 
     async def _get_model_record_or_none(
@@ -2004,8 +2007,10 @@ class OpenWebUIClient:
         function_name_filter_list: list[str],
         description: Optional[str] = None,
         api_key: Optional[str] = None,
+        *,
+        name: Optional[str] = None,
     ) -> dict:
-        """Update one tool server's filter and optional description (admin only)."""
+        """Update one tool server's filter, optional name and description (admin only)."""
         config = await self._fetch_tool_servers_config(api_key)
         connections = config.get("TOOL_SERVER_CONNECTIONS", [])
         matching = [
@@ -2020,6 +2025,9 @@ class OpenWebUIClient:
         connection.setdefault("config", {})["function_name_filter_list"] = function_name_filter_list
         if description is not None:
             connection.setdefault("info", {})["description"] = description
+
+        if name is not None:
+            connection.setdefault("info", {})["name"] = name
 
         result = await self.set_tool_servers(connections, api_key)
         return sanitize_tool_servers_config(result)
