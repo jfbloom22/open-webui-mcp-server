@@ -45,6 +45,9 @@
 
 ### Changed
 
+- WebUI Management member profile reads personal memories without adding or updating them.
+  Assistant-specific learnings belong in approved model instruction or knowledge updates.
+
 - Return one 50-file metadata page from list_files instead of scanning the entire instance.
 - Preserve exact line endings in paginated extracted text reads.
 - Normalize a global filename search with no matches to an empty result.

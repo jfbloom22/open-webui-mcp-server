@@ -21,6 +21,8 @@ def test_member_profile_allowlist_excludes_admin_surfaces() -> None:
     assert "add_knowledge_file" in main.MEMBER_PROFILE_TOOLS
     assert "update_file_content" in main.MEMBER_PROFILE_TOOLS
     assert "list_tools" in main.MEMBER_PROFILE_TOOLS
+    assert {"list_memories", "query_memories"} <= main.MEMBER_PROFILE_TOOLS
+    assert not {"add_memory", "update_memory"} & main.MEMBER_PROFILE_TOOLS
     assert "add_knowledge_text" not in main.MEMBER_PROFILE_TOOLS
     assert "update_knowledge_access" in main.MEMBER_PROFILE_TOOLS
     assert "list_users" not in main.MEMBER_PROFILE_TOOLS

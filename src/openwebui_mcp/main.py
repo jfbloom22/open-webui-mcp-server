@@ -126,8 +126,6 @@ MEMBER_PROFILE_TOOLS = {
     "list_tools",
     "list_memories",
     "query_memories",
-    "add_memory",
-    "update_memory",
     "list_folders",
     "get_folder",
     "create_folder",
@@ -658,7 +656,9 @@ class PromptUpdateParam(BaseModel):
 
 
 class MemoryAddParam(BaseModel):
-    content: str = Field(description="Memory content to store")
+    content: str = Field(
+        description="General information about the human that applies across assistants"
+    )
 
 
 class MemoryIdParam(BaseModel):
@@ -667,7 +667,7 @@ class MemoryIdParam(BaseModel):
 
 class MemoryUpdateParam(BaseModel):
     memory_id: str = Field(description="Memory ID")
-    content: str = Field(description="New content")
+    content: str = Field(description="Updated general information about the human")
 
 
 class MemoryQueryParam(BaseModel):
@@ -1061,6 +1061,8 @@ async def create_model(params: ModelCreateParam, ctx: Context) -> dict[str, Any]
 async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]:
     """Update model-level instructions, knowledge, tools, parameters, or quick-start suggestions.
 
+    Store assistant-specific feedback and working preferences in model instructions.
+    Personal memory is for general information about the human across assistants.
     Read get_model first. For an approved instruction edit, pass the complete revised
     system_prompt, preserving unrelated instructions and the model ID. For default
     tools, use list_tools and pass the complete desired tool_ids list. These are
@@ -1447,13 +1449,18 @@ async def delete_prompt(params: PromptIdParam, ctx: Context) -> dict[str, Any]:
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def list_memories(ctx: Context) -> dict[str, Any]:
-    """List all your stored memories."""
+    """Read the authenticated human’s stored cross-assistant personal memories."""
     return await get_client().list_memories(get_user_token())
 
 
 @mcp.tool()
 async def add_memory(params: MemoryAddParam, ctx: Context) -> dict[str, Any]:
-    """Add a new memory to your memory store."""
+    """Save general facts or preferences about the human across assistants.
+
+    For lessons about a particular assistant’s behavior, use update_model
+    for approved instruction changes. Use knowledge files for durable domain
+    information. Do not duplicate those changes in personal memory.
+    """
     token = get_user_token()
     result = await get_client().add_memory(params.content, token)
     return log_mutation("memory.add", "current-user", ["content"], result)
@@ -1461,13 +1468,17 @@ async def add_memory(params: MemoryAddParam, ctx: Context) -> dict[str, Any]:
 
 @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
 async def query_memories(params: MemoryQueryParam, ctx: Context) -> dict[str, Any]:
-    """Search memories using semantic similarity."""
+    """Search the authenticated human’s personal memories using semantic similarity."""
     return await get_client().query_memories(params.content, params.k, get_user_token())
 
 
 @mcp.tool()
 async def update_memory(params: MemoryUpdateParam, ctx: Context) -> dict[str, Any]:
-    """Update an existing memory."""
+    """Update general information about the human in personal memory.
+
+    Use update_model for assistant-specific feedback or learned operating rules.
+    Do not duplicate assistant instructions or knowledge in personal memory.
+    """
     token = get_user_token()
     result = await get_client().update_memory(params.memory_id, params.content, token)
     return log_mutation("memory.update", params.memory_id, ["content"], result)

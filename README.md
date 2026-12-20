@@ -10,6 +10,11 @@ For assistants that use this server to improve their own saved configuration,
 provide the actual stable Workspace model ID in the system prompt. Instruct
 the assistant to reflect on the working relationship, discuss a proposed
 improvement with the user, incorporate feedback, and apply approved changes.
+Assistant-specific feedback and working preferences belong primarily in the saved
+system instructions. Use knowledge for durable domain information and update default
+tools when appropriate. Personal memory is reserved for general information about
+the human across assistants. The WebUI Management member profile can read personal
+memories but exposes no memory-write tools. Avoid duplicating learning across stores.
 
 - Read the saved model with `get_model`. Use `update_model.system_prompt` for
   the complete revised instructions, preserving unrelated content and the ID.
