@@ -35,7 +35,7 @@ from the local environment.
   pages, ~1,020 files; override with `OPENWEBUI_KB_FILE_SCAN_MAX_PAGES`). If the cap
   is hit before the listing ends, membership is inconclusive (not reported as "not
   attached"). Scoped `search_files` uses the same cap and sets `scan_limit_reached`.
-- Delete tools are disabled before the server advertises its MCP tools.
+- Delete tools are disabled except for `delete_skill` in local/admin and `delete_file` in admin.
 - Add further disabled tool names with `OPENWEBUI_DISABLED_TOOLS`, as a
   comma-separated list.
 - For HTTP transport, set `MCP_HTTP_TOKEN`. Bind a native server to loopback;
@@ -138,8 +138,8 @@ model = await client.create_model(
 ## Available Tools
 
 The tables below describe the local runtime's broad administrative inventory.
-`delete_skill` is the only delete operation exposed, in local and admin
-profiles. It remains unavailable in the member profile. Use
+`delete_skill` is exposed in local and admin profiles. `delete_file` is exposed
+only in the admin profile. Both are unavailable in the member profile. Use
 `OPENWEBUI_DISABLED_TOOLS` to exclude additional tools when needed.
 
 ### User Management
@@ -290,7 +290,7 @@ Member profiles do not expose these connector tools.
 | `set_skill_active` | Set a skill active or inactive (reads current state before using Open WebUI's toggle endpoint) | Skill owner or write access |
 | `delete_skill` | Delete a skill | Skill owner or write access |
 
-`delete_skill` is the sole delete operation exposed in local and admin profiles;
+`delete_skill` is exposed in local and admin profiles;
 it is unavailable to the member profile.
 
 ### Knowledge Base Management
@@ -342,7 +342,13 @@ and chat mutations.
 | `get_file` | Get content-free file metadata including listing fields (`user_id`, timestamps, hash) | Any |
 | `get_file_processing_status` | Read ingestion status (`pending`, `processing`, `completed`, `failed`) | Any with file read access |
 | `get_file_content` | Bounded extracted text (default 200 lines, max 500); optional `knowledge_id` enforces KB membership | Any |
-| `update_file_content` | Update extracted text content | File owner/write access |
+| `update_file_content` | Replace complete extracted text, preserving file ID and knowledge attachments | Local/admin profile, file owner/write access |
+| `delete_file` | Permanently delete a file and its knowledge associations | Admin profile |
+
+For text edits, find the file ID with `list_knowledge_files` or scoped
+`search_files`, read the entire extracted text with paginated `get_file_content`,
+and send the full revised text to `update_file_content`. Read the text afterward
+to verify the replacement. The original uploaded binary is unaffected.
 
 ### Chat Management
 | Tool | Description | Permission |
