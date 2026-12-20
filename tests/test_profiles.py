@@ -34,13 +34,37 @@ def test_member_profile_allowlist_excludes_admin_surfaces() -> None:
     assert "set_skill_active" not in main.MEMBER_PROFILE_TOOLS
 
 
-def test_delete_skill_is_the_only_delete_tool_exempt_from_global_filter() -> None:
-    registered = {"delete_skill", "delete_model", "set_skill_active"}
-    globally_blocked = {
-        name for name in registered if name.startswith("delete_") and name != "delete_skill"
-    }
-
-    assert globally_blocked == {"delete_model"}
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("profile", "disabled", "expected"),
+    [
+        ("admin", "", {"delete_model", "delete_all_files"}),
+        ("admin", "delete_file", {"delete_file", "delete_model", "delete_all_files"}),
+        ("local", "", {"delete_file", "delete_model", "delete_all_files"}),
+        ("member", "", {"delete_file", "delete_skill", "delete_model", "delete_all_files"}),
+    ],
+)
+async def test_file_delete_is_admin_profile_only(monkeypatch, profile, disabled, expected):
+    monkeypatch.setenv("MCP_PROFILE", profile)
+    monkeypatch.setenv("OPENWEBUI_DISABLED_TOOLS", disabled)
+    with (
+        patch.object(
+            main,
+            "advertised_mcp_tool_names",
+            AsyncMock(
+                return_value=[
+                    "list_models",
+                    "delete_file",
+                    "delete_skill",
+                    "delete_model",
+                    "delete_all_files",
+                ]
+            ),
+        ),
+        patch.object(main.mcp.local_provider, "remove_tool", remove_tool := Mock()),
+    ):
+        await main.configure_tools()
+    assert {call.args[0] for call in remove_tool.call_args_list} == expected
 
 
 def test_deployed_profiles_require_forwarded_session_token(monkeypatch: pytest.MonkeyPatch) -> None:

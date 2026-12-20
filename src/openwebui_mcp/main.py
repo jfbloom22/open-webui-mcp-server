@@ -571,8 +571,10 @@ class FileUploadParam(BaseModel):
 
 
 class FileContentParam(BaseModel):
-    file_id: str = Field(description="File ID")
-    content: str = Field(description="New text content")
+    file_id: str = Field(description="Existing file ID from list_knowledge_files or search_files")
+    content: str = Field(
+        description="Complete replacement text or Markdown, including all text to preserve"
+    )
 
 
 class KnowledgeFileParam(BaseModel):
@@ -1423,13 +1425,25 @@ async def add_knowledge_file(params: KnowledgeFileParam, ctx: Context) -> dict[s
 
 @mcp.tool()
 async def update_file_content(params: FileContentParam, ctx: Context) -> dict[str, Any]:
-    """Update the extracted text content of a file."""
+    """Replace the extracted text of an existing file, including knowledge files.
+
+    Find the file ID with list_knowledge_files or search_files using knowledge_id.
+    Read the complete current text with get_file_content (paginate as needed).
+    Submit the entire revised text, including unchanged sections. This replaces
+    all extracted text. The file ID and knowledge attachments are preserved.
+    The original uploaded binary is unaffected. Open WebUI handles reprocessing
+    and indexing; verify the resulting text with get_file_content afterward.
+    """
     return await get_client().update_file_content(params.file_id, params.content, get_user_token())
 
 
 @mcp.tool()
 async def delete_file(params: FileIdParam, ctx: Context) -> dict[str, Any]:
-    """Delete a file."""
+    """Permanently delete one uploaded file by file ID (admin profile only).
+
+    This removes the file and its knowledge associations. Confirm the exact
+    file with the user before calling this tool.
+    """
     return await get_client().delete_file(params.file_id, get_user_token())
 
 
@@ -2045,8 +2059,15 @@ async def configure_tools() -> None:
     allowed_tools = (
         MEMBER_PROFILE_TOOLS & registered_tools if profile == "member" else registered_tools
     )
+    allowed_delete_tools = {"delete_skill"}
+    if profile == "admin":
+        allowed_delete_tools.add("delete_file")
     disallowed_tools = (
-        {name for name in registered_tools if name.startswith("delete_") and name != "delete_skill"}
+        {
+            name
+            for name in registered_tools
+            if name.startswith("delete_") and name not in allowed_delete_tools
+        }
         | additional_disabled
         | (registered_tools - allowed_tools)
     )
