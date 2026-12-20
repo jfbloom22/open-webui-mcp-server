@@ -4,6 +4,28 @@ An MCP (Model Context Protocol) server that exposes Open WebUI's admin APIs as t
 
 List tools return compact indexes containing identifiers and discovery metadata. Use the corresponding `get_*` tool when the full configuration, content, memberships, or permissions are needed.
 
+## Continuous Improvement
+
+For assistants that use this server to improve their own saved configuration,
+provide the actual stable Workspace model ID in the system prompt. Instruct
+the assistant to reflect on the working relationship, discuss a proposed
+improvement with the user, incorporate feedback, and apply approved changes.
+
+- Read the saved model with `get_model`. Use `update_model.system_prompt` for
+  the complete revised instructions, preserving unrelated content and the ID.
+  Use `commit_message` to record the reason in native model history on Open
+  WebUI versions supporting it (verified against v0.13.4 source).
+- Use `list_tools` to discover available tool IDs. `update_model.tool_ids`
+  replaces the default selections for new chats, subject to tool access.
+- For knowledge, use scoped file search and paginated content reads before
+  replacing text via `update_file_content`. Verify the result. Changes affect
+  every collection referencing that file. Open WebUI v0.13.4 reindexes those
+  collections but exposes no equivalent native knowledge-file revision history.
+- For installations with a separate member connection, expose both
+  `list_tools` and `update_file_content` in its persisted tool filter.
+  The admin-only `update_tool_server_config` can rename the connection to
+  Continuous Improvement while preserving its stable ID.
+
 ## Features
 
 - **User Management**: List users, inspect user details, and update roles
@@ -342,7 +364,7 @@ and chat mutations.
 | `get_file` | Get content-free file metadata including listing fields (`user_id`, timestamps, hash) | Any |
 | `get_file_processing_status` | Read ingestion status (`pending`, `processing`, `completed`, `failed`) | Any with file read access |
 | `get_file_content` | Bounded extracted text (default 200 lines, max 500); optional `knowledge_id` enforces KB membership | Any |
-| `update_file_content` | Replace complete extracted text, preserving file ID and knowledge attachments | Local/admin profile, file owner/write access |
+| `update_file_content` | Replace complete extracted text, preserving file ID and knowledge attachments | File owner/write access |
 | `delete_file` | Permanently delete a file and its knowledge associations | Admin profile |
 
 For text edits, find the file ID with `list_knowledge_files` or scoped

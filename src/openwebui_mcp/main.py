@@ -121,6 +121,8 @@ MEMBER_PROFILE_TOOLS = {
     "get_file",
     "get_file_content",
     "add_knowledge_file",
+    "update_file_content",
+    "list_tools",
     "list_memories",
     "query_memories",
     "add_memory",
@@ -388,10 +390,24 @@ class ModelAccessParam(BaseModel):
 
 
 class ModelUpdateParam(BaseModel):
-    model_id: str = Field(description="Model ID")
+    model_id: str = Field(
+        description="Stable saved Workspace model ID; use your own model ID for self-improvement"
+    )
+    commit_message: Optional[str] = Field(
+        default=None,
+        description=(
+            "Concise reason for the approved change, recorded in native model history "
+            "on supported Open WebUI versions"
+        ),
+    )
     base_model_id: Optional[str] = Field(default=None, description="New base model ID")
     name: Optional[str] = Field(default=None, description="New display name")
-    system_prompt: Optional[str] = Field(default=None, description="New system prompt")
+    system_prompt: Optional[str] = Field(
+        default=None,
+        description=(
+            "Full revised system prompt, preserving unrelated instructions and the model ID"
+        ),
+    )
     temperature: Optional[float] = Field(default=None, description="New temperature")
     reasoning_effort: Optional[str] = Field(
         default=None,
@@ -411,7 +427,13 @@ class ModelUpdateParam(BaseModel):
         default=None,
         description="Stored model parameter keys to remove, such as temperature",
     )
-    tool_ids: Optional[list[str]] = Field(default=None, description="Open WebUI tool server IDs")
+    tool_ids: Optional[list[str]] = Field(
+        default=None,
+        description=(
+            "Complete list of tool IDs selected by default in new chats. Use list_tools and "
+            "preserve existing selections unless changing them. [] clears defaults."
+        ),
+    )
     knowledge_ids: Optional[list[str]] = Field(
         default=None,
         description="Knowledge base IDs attached to this model; model-level project knowledge",
@@ -500,6 +522,10 @@ class ToolServerConfigUpdateParam(BaseModel):
     )
     description: Optional[str] = Field(
         default=None, description="Optional replacement tool server description"
+    )
+    name: Optional[str] = Field(
+        default=None,
+        description="Optional replacement display name; the stable server ID is preserved",
     )
 
 
@@ -941,7 +967,11 @@ async def list_models(ctx: Context, params: Optional[ModelListParam] = None) -> 
 
 @mcp.tool()
 async def get_model(params: ModelIdParam, ctx: Context) -> dict[str, Any]:
-    """Get details for a specific model including system prompt and parameters."""
+    """Read a saved model configuration, including instructions, knowledge and default tools.
+
+    For self-improvement, use the stable model ID in your system instructions.
+    Inspect params.system, meta.knowledge, meta.toolIds and version_id when present.
+    """
     return await get_client().get_model(params.model_id, get_user_token())
 
 
@@ -1078,6 +1108,13 @@ async def create_model(params: ModelCreateParam, ctx: Context) -> dict[str, Any]
 async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]:
     """Update model-level instructions, knowledge, tools, parameters, or quick-start suggestions.
 
+    Read get_model first. For an approved instruction edit, pass the complete revised
+    system_prompt, preserving unrelated instructions and the model ID. For default
+    tools, use list_tools and pass the complete desired tool_ids list. These are
+    selected in new chats when accessible to the user. Omit unrelated fields.
+    Include a concise commit_message describing the improvement and read get_model
+    afterward to verify the persisted settings and version_id (when available).
+
     For folder/project-level instructions or knowledge, use ``update_folder``
     instead. Folder settings apply to chats in that folder; model settings are
     reusable wherever the model is used. For instance-wide default suggestions,
@@ -1136,6 +1173,7 @@ async def update_model(params: ModelUpdateParam, ctx: Context) -> dict[str, Any]
         skill_ids=_unsetable_field(params, "skill_ids"),
         default_feature_ids=_unsetable_field(params, "default_feature_ids"),
         api_key=token,
+        **({"commit_message": params.commit_message} if params.commit_message is not None else {}),
     )
     return log_mutation(
         "model.update",
@@ -1431,8 +1469,10 @@ async def update_file_content(params: FileContentParam, ctx: Context) -> dict[st
     Read the complete current text with get_file_content (paginate as needed).
     Submit the entire revised text, including unchanged sections. This replaces
     all extracted text. The file ID and knowledge attachments are preserved.
-    The original uploaded binary is unaffected. Open WebUI handles reprocessing
-    and indexing; verify the resulting text with get_file_content afterward.
+    The original uploaded binary is unaffected. The change affects all collections
+    referencing this file. Open WebUI handles reprocessing and indexing; verify
+    the resulting text with get_file_content afterward. If indexing fails, read
+    the current text before deciding whether to retry. Do not add a duplicate file.
     """
     return await get_client().update_file_content(params.file_id, params.content, get_user_token())
 
@@ -1687,7 +1727,11 @@ async def delete_folder(params: FolderIdParam, ctx: Context) -> dict[str, Any]:
 
 @mcp.tool()
 async def list_tools(ctx: Context) -> dict[str, Any]:
-    """List all available tools (MCP, OpenAPI, custom)."""
+    """List the tool library available to the authenticated user (MCP, OpenAPI, custom).
+
+    Use these exact IDs with update_model.tool_ids to select default tools for
+    future chats. Existing access permissions and authentication apply.
+    """
     return await get_client().list_tools(get_user_token())
 
 
@@ -2016,7 +2060,7 @@ async def get_tool_servers(ctx: Context) -> dict[str, Any]:
 async def update_tool_server_config(
     params: ToolServerConfigUpdateParam, ctx: Context
 ) -> dict[str, Any]:
-    """Update one tool server's exposed-tool filter and optional description. ADMIN ONLY.
+    """Update one tool server's exposed-tool filter, name and description. ADMIN ONLY.
 
     This preserves all other tool-server connections and fields. An empty
     filter exposes every tool from the selected server.
@@ -2027,6 +2071,7 @@ async def update_tool_server_config(
         params.function_name_filter_list,
         params.description,
         token,
+        **({"name": params.name} if params.name is not None else {}),
     )
     return log_mutation(
         "tool_server.config.update",
@@ -2034,6 +2079,7 @@ async def update_tool_server_config(
         [
             "function_name_filter_list",
             *(["description"] if params.description is not None else []),
+            *(["name"] if params.name is not None else []),
         ],
         result,
     )
