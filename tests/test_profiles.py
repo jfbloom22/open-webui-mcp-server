@@ -21,8 +21,10 @@ def test_member_profile_allowlist_excludes_admin_surfaces() -> None:
     assert "add_knowledge_file" in main.MEMBER_PROFILE_TOOLS
     assert "update_file_content" in main.MEMBER_PROFILE_TOOLS
     assert "list_tools" in main.MEMBER_PROFILE_TOOLS
-    assert {"list_memories", "query_memories"} <= main.MEMBER_PROFILE_TOOLS
-    assert not {"add_memory", "update_memory"} & main.MEMBER_PROFILE_TOOLS
+    assert (
+        not {"list_memories", "query_memories", "add_memory", "update_memory"}
+        & main.MEMBER_PROFILE_TOOLS
+    )
     assert "add_knowledge_text" not in main.MEMBER_PROFILE_TOOLS
     assert "update_knowledge_access" in main.MEMBER_PROFILE_TOOLS
     assert "list_users" not in main.MEMBER_PROFILE_TOOLS
@@ -706,3 +708,19 @@ async def test_improvement_tool_annotations_distinguish_reads_and_writes() -> No
         tools["update_model"].annotations and tools["update_model"].annotations.read_only_hint
     )
     assert tools["delete_file"].annotations.destructive_hint is True
+
+
+@pytest.mark.asyncio
+async def test_native_memory_operations_are_not_registered_in_mcp() -> None:
+    names = set(await main.advertised_mcp_tool_names())
+    assert names.isdisjoint(
+        {
+            "list_memories",
+            "query_memories",
+            "add_memory",
+            "update_memory",
+            "delete_memory",
+            "delete_all_memories",
+            "reset_memories",
+        }
+    )

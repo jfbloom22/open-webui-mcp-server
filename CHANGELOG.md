@@ -45,8 +45,9 @@
 
 ### Changed
 
-- WebUI Management member profile reads personal memories without adding or updating them.
-  Assistant-specific learnings belong in approved model instruction or knowledge updates.
+- Removed redundant personal memory tools from all MCP profiles and the client.
+  Open WebUI provides native memory management; assistant-specific learning remains
+  in approved model instruction or knowledge updates.
 
 - Return one 50-file metadata page from list_files instead of scanning the entire instance.
 - Preserve exact line endings in paginated extracted text reads.

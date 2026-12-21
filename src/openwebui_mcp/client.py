@@ -1517,44 +1517,6 @@ class OpenWebUIClient:
         return await self.delete(f"/api/v1/prompts/id/{quote(prompt_id, safe='')}/delete", api_key)
 
     # ==========================================================================
-    # Memory Management
-    # ==========================================================================
-
-    async def list_memories(self, api_key: Optional[str] = None) -> dict:
-        """List all user memories."""
-        return await self.get("/api/v1/memories/", api_key)
-
-    async def add_memory(self, content: str, api_key: Optional[str] = None) -> dict:
-        """Add a new memory."""
-        return await self.post("/api/v1/memories/add", api_key, json={"content": content})
-
-    async def query_memories(self, content: str, k: int = 5, api_key: Optional[str] = None) -> dict:
-        """Query memories using semantic search."""
-        return await self.post("/api/v1/memories/query", api_key, json={"content": content, "k": k})
-
-    async def update_memory(
-        self, memory_id: str, content: str, api_key: Optional[str] = None
-    ) -> dict:
-        """Update a memory."""
-        return await self.post(
-            f"/api/v1/memories/{self._path_id(memory_id)}/update",
-            api_key,
-            json={"content": content},
-        )
-
-    async def delete_memory(self, memory_id: str, api_key: Optional[str] = None) -> dict:
-        """Delete a memory."""
-        return await self.delete(f"/api/v1/memories/{self._path_id(memory_id)}", api_key)
-
-    async def delete_all_memories(self, api_key: Optional[str] = None) -> dict:
-        """Delete all user memories."""
-        return await self.delete("/api/v1/memories/delete/user", api_key)
-
-    async def reset_memories(self, api_key: Optional[str] = None) -> dict:
-        """Reset memory vector database (re-embed all memories)."""
-        return await self.post("/api/v1/memories/reset", api_key)
-
-    # ==========================================================================
     # Chat Management
     # ==========================================================================
 

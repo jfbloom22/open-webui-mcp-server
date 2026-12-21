@@ -13,8 +13,9 @@ improvement with the user, incorporate feedback, and apply approved changes.
 Assistant-specific feedback and working preferences belong primarily in the saved
 system instructions. Use knowledge for durable domain information and update default
 tools when appropriate. Personal memory is reserved for general information about
-the human across assistants. The WebUI Management member profile can read personal
-memories but exposes no memory-write tools. Avoid duplicating learning across stores.
+the human across assistants. Open WebUI 0.13.4 provides native personal memory tools when enabled, including
+search, list, add, update, replace, and delete. WebUI Management and WebUI Admin
+leave personal memory to those native operations. Avoid duplicating learning across stores.
 
 - Read the saved model with `get_model`. Use `update_model.system_prompt` for
   the complete revised instructions, preserving unrelated content and the ID.

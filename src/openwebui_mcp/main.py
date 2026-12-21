@@ -1,7 +1,7 @@
 """Open WebUI MCP Server - Main entry point.
 
 This MCP server exposes Open WebUI's API as MCP tools, allowing AI assistants
-to manage users, groups, models, knowledge bases, files, prompts, memories, and more.
+to manage users, groups, models, knowledge bases, files, prompts, and more.
 
 IMPORTANT: Local stdio operations use OPENWEBUI_API_KEY. Scoped HTTP profiles
 use the authenticated Open WebUI bearer token forwarded by Open WebUI.
@@ -124,8 +124,6 @@ MEMBER_PROFILE_TOOLS = {
     "add_knowledge_file",
     "update_file_content",
     "list_tools",
-    "list_memories",
-    "query_memories",
     "list_folders",
     "get_folder",
     "create_folder",
@@ -653,26 +651,6 @@ class PromptUpdateParam(BaseModel):
     command: Optional[str] = Field(default=None, description="New command trigger")
     name: Optional[str] = Field(default=None, description="New prompt name")
     content: Optional[str] = Field(default=None, description="New content")
-
-
-class MemoryAddParam(BaseModel):
-    content: str = Field(
-        description="General information about the human that applies across assistants"
-    )
-
-
-class MemoryIdParam(BaseModel):
-    memory_id: str = Field(description="Memory ID")
-
-
-class MemoryUpdateParam(BaseModel):
-    memory_id: str = Field(description="Memory ID")
-    content: str = Field(description="Updated general information about the human")
-
-
-class MemoryQueryParam(BaseModel):
-    content: str = Field(description="Query text for semantic search")
-    k: int = Field(default=5, description="Number of results to return")
 
 
 class ChatIdParam(BaseModel):
@@ -1440,66 +1418,6 @@ async def update_prompt(params: PromptUpdateParam, ctx: Context) -> dict[str, An
 async def delete_prompt(params: PromptIdParam, ctx: Context) -> dict[str, Any]:
     """Delete a prompt template."""
     return await get_client().delete_prompt(params.prompt_id, get_user_token())
-
-
-# =============================================================================
-# Memory Management Tools
-# =============================================================================
-
-
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-async def list_memories(ctx: Context) -> dict[str, Any]:
-    """Read the authenticated human’s stored cross-assistant personal memories."""
-    return await get_client().list_memories(get_user_token())
-
-
-@mcp.tool()
-async def add_memory(params: MemoryAddParam, ctx: Context) -> dict[str, Any]:
-    """Save general facts or preferences about the human across assistants.
-
-    For lessons about a particular assistant’s behavior, use update_model
-    for approved instruction changes. Use knowledge files for durable domain
-    information. Do not duplicate those changes in personal memory.
-    """
-    token = get_user_token()
-    result = await get_client().add_memory(params.content, token)
-    return log_mutation("memory.add", "current-user", ["content"], result)
-
-
-@mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
-async def query_memories(params: MemoryQueryParam, ctx: Context) -> dict[str, Any]:
-    """Search the authenticated human’s personal memories using semantic similarity."""
-    return await get_client().query_memories(params.content, params.k, get_user_token())
-
-
-@mcp.tool()
-async def update_memory(params: MemoryUpdateParam, ctx: Context) -> dict[str, Any]:
-    """Update general information about the human in personal memory.
-
-    Use update_model for assistant-specific feedback or learned operating rules.
-    Do not duplicate assistant instructions or knowledge in personal memory.
-    """
-    token = get_user_token()
-    result = await get_client().update_memory(params.memory_id, params.content, token)
-    return log_mutation("memory.update", params.memory_id, ["content"], result)
-
-
-@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
-async def delete_memory(params: MemoryIdParam, ctx: Context) -> dict[str, Any]:
-    """Delete a specific memory."""
-    return await get_client().delete_memory(params.memory_id, get_user_token())
-
-
-@mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
-async def delete_all_memories(ctx: Context) -> dict[str, Any]:
-    """Delete all your memories. WARNING: Cannot be undone!"""
-    return await get_client().delete_all_memories(get_user_token())
-
-
-@mcp.tool()
-async def reset_memories(ctx: Context) -> dict[str, Any]:
-    """Re-embed all memories in the vector database."""
-    return await get_client().reset_memories(get_user_token())
 
 
 # =============================================================================
