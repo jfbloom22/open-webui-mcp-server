@@ -21,8 +21,14 @@ def test_saved_model_generation_schema_bounds_tokens_and_prompt() -> None:
         main.SavedModelGenerationTestParam(model_id="m", prompt="")
     with pytest.raises(ValidationError):
         main.SavedModelGenerationTestParam(model_id="m", prompt="x", max_output_tokens=0)
+    assert (
+        main.SavedModelGenerationTestParam(
+            model_id="m", prompt="x", max_output_tokens=4096
+        ).max_output_tokens
+        == 4096
+    )
     with pytest.raises(ValidationError):
-        main.SavedModelGenerationTestParam(model_id="m", prompt="x", max_output_tokens=513)
+        main.SavedModelGenerationTestParam(model_id="m", prompt="x", max_output_tokens=4097)
 
 
 def test_plain_completion_payload_has_no_persistence_or_tools() -> None:
@@ -113,6 +119,54 @@ async def test_run_saved_model_generation_malformed_response_fails_safely() -> N
     assert result["generation"] == "failed"
     assert result["failure_reason"] == "malformed_or_empty_response"
     assert "not_openai" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_run_saved_model_generation_reports_reasoning_budget_exhaustion() -> None:
+    client = AsyncMock()
+    client._get_model_record_or_none = AsyncMock(return_value={"id": "custom"})
+    client.post = AsyncMock(
+        return_value={
+            "choices": [
+                {
+                    "finish_reason": "length",
+                    "message": {"content": "", "reasoning_content": "private thinking"},
+                }
+            ]
+        }
+    )
+
+    result = await run_saved_model_generation_test(
+        client,
+        "custom",
+        "hi",
+        max_output_tokens=512,
+        api_key="token",
+    )
+
+    assert result["generation"] == "failed"
+    assert result["failure_reason"] == "reasoning_exhausted_token_budget"
+    assert "512" in result["hint"]
+    assert "private thinking" not in str(result)
+
+
+@pytest.mark.asyncio
+async def test_run_saved_model_generation_empty_answer_without_reasoning_is_malformed() -> None:
+    client = AsyncMock()
+    client._get_model_record_or_none = AsyncMock(return_value={"id": "custom"})
+    client.post = AsyncMock(
+        return_value={"choices": [{"finish_reason": "length", "message": {"content": ""}}]}
+    )
+
+    result = await run_saved_model_generation_test(
+        client,
+        "custom",
+        "hi",
+        max_output_tokens=32,
+        api_key="token",
+    )
+
+    assert result["failure_reason"] == "malformed_or_empty_response"
 
 
 @pytest.mark.asyncio

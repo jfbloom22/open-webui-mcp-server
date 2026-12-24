@@ -343,8 +343,11 @@ class SavedModelGenerationTestParam(BaseModel):
     max_output_tokens: int = Field(
         default=128,
         ge=1,
-        le=512,
-        description="Bounded max_tokens for the completion (default 128, max 512)",
+        le=4096,
+        description=(
+            "Bounded max_tokens for the completion (default 128, max 4096). Reasoning "
+            "models count thinking tokens here; use 2048+ for them."
+        ),
     )
 
 
