@@ -25,6 +25,10 @@
 - Explicit admin/local `test_saved_model_generation` smoke test via bounded
   `POST /api/chat/completions` (plain user message, no chat persistence or tool
   loop; optional `version_id` observation with concurrency caveat).
+  `max_output_tokens` allows up to 4096 so reasoning models can be tested, and a
+  response that hit the budget while still reasoning reports
+  `reasoning_exhausted_token_budget` with a hint instead of
+  `malformed_or_empty_response`.
 - Read-only `validate_model_configuration` for the current caller: base-model
   catalog availability, tool/skill/knowledge checks, `function_calling` support
   and Open WebUI `native` default when omitted, and stored vs globally-gated
